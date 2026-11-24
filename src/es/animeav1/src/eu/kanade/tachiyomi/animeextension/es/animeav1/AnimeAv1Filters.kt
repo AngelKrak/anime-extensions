@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.animeextension.es.animeav1
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import keiyoushi.utils.firstInstance
+import keiyoushi.utils.firstInstanceOrNull
 
 object AnimeAv1Filters {
     open class QueryPartFilter(displayName: String, val vals: Array<Pair<String, String>>) :
@@ -53,14 +54,21 @@ object AnimeAv1Filters {
         )
     }
 
+    internal fun isRecentEpisodes(filters: AnimeFilterList): Boolean = filters.firstInstanceOrNull<SectionFilter>()?.state == RECENT_EPISODES
+
     val FILTER_LIST get() = AnimeFilterList(
         AnimeFilter.Header("La busqueda por texto ignora el filtro"),
+        SectionFilter(),
+        AnimeFilter.Header("Los filtros de abajo solo se usan en el catálogo"),
         TypesFilter(),
         GenresFilter(),
         StateFilter(),
         SortFilter(),
     )
 
+    private const val RECENT_EPISODES = 1
+
+    class SectionFilter : AnimeFilter.Select<String>("Sección", arrayOf("Catálogo", "Episodios recientes"))
     class TypesFilter : CheckBoxFilterList("Tipo", AnimeAv1FiltersData.TYPES.map { CheckBoxVal(it.first, false) })
     class GenresFilter : CheckBoxFilterList("Género", AnimeAv1FiltersData.GENRES.map { CheckBoxVal(it.first, false) })
     class StateFilter : QueryPartFilter("Estado", AnimeAv1FiltersData.STATE)

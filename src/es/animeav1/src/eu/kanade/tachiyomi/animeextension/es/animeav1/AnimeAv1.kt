@@ -125,12 +125,33 @@ abstract class AnimeAv1 :
         val params = AnimeAv1Filters.getSearchParameters(filters)
         return when {
             query.isNotBlank() -> GET("$baseUrl/catalogo?search=$query&page=$page", headers)
+            AnimeAv1Filters.isRecentEpisodes(filters) -> GET(baseUrl, headers)
             params.filter.isNotBlank() -> GET("$baseUrl/catalogo${params.getQuery().run { if (isNotBlank()) "$this&page=$page" else this }}", headers)
             else -> popularAnimeRequest(page)
         }
     }
 
-    override fun searchAnimeParse(response: Response) = popularAnimeParse(response)
+    override fun searchAnimeParse(response: Response): AnimesPage = if (response.request.url.encodedPath == "/") {
+        recentEpisodesParse(response)
+    } else {
+        popularAnimeParse(response)
+    }
+
+    // The home page lists the latest episodes, several of them can belong to the same anime.
+    private fun recentEpisodesParse(response: Response): AnimesPage {
+        val animeList = response.useAsJsoup()
+            .select("article:has(a[href~=^/media/[^/]+/\\d+$])")
+            .map { card ->
+                SAnime.create().apply {
+                    val episodeUrl = card.selectFirst("a[href^=/media/]")!!.attr("abs:href")
+                    setUrlWithoutDomain(episodeUrl.substringBeforeLast("/"))
+                    title = card.select("header").text()
+                    thumbnail_url = card.selectFirst("img")?.attr("abs:src")?.replace("/thumbnails/", "/covers/")
+                }
+            }
+            .distinctBy { it.url }
+        return AnimesPage(animeList, false)
+    }
 
     override fun episodeListParse(response: Response): List<SEpisode> {
         val doc = response.useAsJsoup()
