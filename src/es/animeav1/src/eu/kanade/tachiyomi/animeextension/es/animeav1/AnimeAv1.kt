@@ -26,15 +26,20 @@ import eu.kanade.tachiyomi.network.GET
 import keiyoushi.annotation.Source
 import keiyoushi.utils.addSwitchPreference
 import keiyoushi.utils.getPreferencesLazy
+import keiyoushi.utils.parallelCatchingMapNotNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonString
+import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 @Source
 abstract class AnimeAv1 :
@@ -82,6 +87,17 @@ abstract class AnimeAv1 :
         private val DUB_REGEX = Regex("""DUB\s*:\s*\[([^]]*)]""")
         private val EPISODE_LIST_REGEX = Regex("""episodes\s*:\s*\[([^]]*)]""")
         private val EPISODE_REGEX = Regex("""\{\s*id\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*number\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\}""")
+        private val CREATED_AT_REGEX = Regex("""createdAt\s*:\s*"([^"]+)"""")
+        private val PUBLISHED_AT_REGEX = Regex("""publishedAt\s*:\s*"([^"]+)"""")
+        private val START_DATE_REGEX = Regex("""startDate\s*:\s*"([^"]+)"""")
+        private val WAIT_DAYS_REGEX = Regex("""waitDays\s*:\s*(\d+)""")
+        private const val DATED_EPISODES = 12
+        private const val DEFAULT_WAIT_DAYS = 7
+        private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+
+        private val DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
     }
 
     override fun animeDetailsParse(response: Response): SAnime {
@@ -168,7 +184,58 @@ abstract class AnimeAv1 :
             }.toList()
         }.orEmpty()
 
+        setEpisodeDates(episodes.takeLast(DATED_EPISODES))
+        estimateOlderEpisodeDates(episodes, script)
+
         return episodes.reversed()
+    }
+
+    // The anime page only lists episode numbers; the upload date is on each episode page, so it is
+    // only fetched for the newest episodes.
+    private fun setEpisodeDates(episodes: List<SEpisode>) {
+        val dates = runBlocking {
+            episodes.parallelCatchingMapNotNull { episode ->
+                val script = client.newCall(GET(baseUrl + episode.url, headers)).execute()
+                    .useAsJsoup()
+                    .selectFirst("script:containsData(node_ids)")?.data()
+                    ?: return@parallelCatchingMapNotNull null
+                val episodeData = script.substringAfter("episode:{", "")
+                val date = PUBLISHED_AT_REGEX.find(episodeData) ?: CREATED_AT_REGEX.find(episodeData)
+                date?.let { episode to it.groupValues[1] }
+            }
+        }
+        dates.forEach { (episode, date) ->
+            parseDate(date).takeIf { it != 0L }?.let { episode.date_upload = it }
+        }
+    }
+
+    // The rest are estimated from the premiere and the airing interval, without going past the
+    // oldest real date so the list keeps its order.
+    private fun estimateOlderEpisodeDates(episodes: List<SEpisode>, script: String) {
+        val mediaData = script.substringBefore("episodes:")
+        val startDate = parseDate(START_DATE_REGEX.find(mediaData)?.groupValues?.get(1))
+            .takeIf { it != 0L }
+            ?: parseDate(CREATED_AT_REGEX.find(mediaData)?.groupValues?.get(1))
+        if (startDate == 0L) return
+
+        val waitDays = WAIT_DAYS_REGEX.find(mediaData)?.groupValues?.get(1)?.toIntOrNull()
+            ?.takeIf { it > 0 }
+            ?: DEFAULT_WAIT_DAYS
+        val latestAllowed = episodes.filter { it.date_upload != 0L }.minOfOrNull { it.date_upload }
+            ?: System.currentTimeMillis()
+
+        episodes.filter { it.date_upload == 0L }.forEach { episode ->
+            val episodeIndex = (episode.episode_number.toLong() - 1).coerceAtLeast(0)
+            episode.date_upload = (startDate + episodeIndex * waitDays * DAY_MILLIS).coerceAtMost(latestAllowed)
+        }
+    }
+
+    // Accepts both "2026-10-13" and timestamps like "2026-10-13 16:02:57.898+00" or "...T16:02:57...".
+    private fun parseDate(date: String?): Long {
+        val normalized = date?.replace('T', ' ')?.padEnd(19, ' ')?.let {
+            if (it.length > 10 && it[11] == ' ') it.take(10) + " 00:00:00" else it
+        }
+        return DATE_FORMAT.tryParse(normalized)
     }
 
     override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException()
