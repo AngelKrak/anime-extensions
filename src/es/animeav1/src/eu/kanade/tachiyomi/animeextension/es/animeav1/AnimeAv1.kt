@@ -69,6 +69,7 @@ abstract class AnimeAv1 :
             "Byse",
             "UPNShare",
             "Mega",
+            "TransferIt",
             "HLS",
             "StreamWish",
             "MP4Upload",
@@ -80,6 +81,9 @@ abstract class AnimeAv1 :
         )
 
         private val MEGA_HOSTS = listOf("mega.nz", "mega.co.nz")
+
+        // Download links the player can stream; the rest of the downloads are file hosts.
+        private val STREAMABLE_DOWNLOAD_HOSTS = MEGA_HOSTS + "transfer.it"
 
         private val QUALITY_REGEX = Regex("""(\d+)p""")
         private val SERVER_REGEX = Regex("""\{\s*server\s*:\s*"([^"]*)"\s*,\s*url\s*:\s*"([^"]*)"\s*\}""")
@@ -263,7 +267,7 @@ abstract class AnimeAv1 :
 
         fun servers(type: String, regex: Regex) = processMatches(embeds, regex, type) +
             processMatches(downloads, regex, type).filter { (url, _, _) ->
-                url.toHttpUrlOrNull()?.host in MEGA_HOSTS
+                url.toHttpUrlOrNull()?.host in STREAMABLE_DOWNLOAD_HOSTS
             }
 
         val dubServers = servers("DUB", DUB_REGEX)
@@ -317,13 +321,8 @@ abstract class AnimeAv1 :
         val host = url.toHttpUrlOrNull()?.host.orEmpty().lowercase(Locale.ROOT)
         val matched = findServer(host) ?: findServer(serverName.lowercase(Locale.ROOT))
         return when (matched) {
-            "mega" -> megaExtractor.videosFromUrl(url, "$prefix ").map { video ->
-                if (preferences.getBoolean(PREF_MEGA_SOFTWARE_DECODING_KEY, true)) {
-                    video.copy(mpvArgs = video.mpvArgs.filterNot { it.first == "hwdec" } + ("hwdec" to "no"))
-                } else {
-                    video
-                }
-            }
+            "mega" -> megaExtractor.videosFromUrl(url, "$prefix ").map { it.withMegaDecoding() }
+            "transferit" -> megaExtractor.videosFromTransferUrl(url, "$prefix ").map { it.withMegaDecoding() }
             "uns" -> unsExtractor.videosFromUrl(url, "$prefix ")
             "voe" -> voeExtractor.videosFromUrl(url, "$prefix ")
             "byse" -> filemoonExtractor.videosFromUrl(url, "$prefix Byse:", headers)
@@ -346,6 +345,13 @@ abstract class AnimeAv1 :
         }
     }
 
+    // Transfer.it is served by MEGA too, so the same decoding preference applies.
+    private fun Video.withMegaDecoding(): Video = if (preferences.getBoolean(PREF_MEGA_SOFTWARE_DECODING_KEY, true)) {
+        copy(mpvArgs = mpvArgs.filterNot { it.first == "hwdec" } + ("hwdec" to "no"))
+    } else {
+        this
+    }
+
     private fun findServer(source: String): String? = if (source == "mega" || source in MEGA_HOSTS) {
         "mega"
     } else {
@@ -357,6 +363,7 @@ abstract class AnimeAv1 :
     private val conventions = listOf(
         "uns" to listOf("uns.bio", "upnshare"),
         "byse" to listOf("byse"),
+        "transferit" to listOf("transfer.it", "transferit"),
         "streamtape" to listOf("streamtape", "strtape", "shavetape", "streamadblock"),
         "voe" to listOf("voe", "tubelessceliolymph", "simpulumlamerop", "urochsunloath", "nathanfromsubject", "yip.", "metagnathtuggers", "donaldlineelse"),
         "mp4upload" to listOf("mp4upload"),
