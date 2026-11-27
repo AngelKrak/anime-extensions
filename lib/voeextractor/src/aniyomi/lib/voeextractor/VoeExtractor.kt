@@ -14,7 +14,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import org.jsoup.nodes.Document
 import uy.kohesive.injekt.injectLazy
 import java.io.IOException
 
@@ -45,18 +47,31 @@ class VoeExtractor(private val client: OkHttpClient, private val headers: Header
 
     private val redirectRegex = Regex("""window.location.href\s*=\s*'([^']+)';""")
 
+    private val embedIdRegex = Regex("""/e/([A-Za-z0-9]+)""")
+
+    /**
+     * Loads the embed page, going straight to the mirror the last embed redirected to: voe.sx
+     * answers every embed with a page that only redirects to a mirror, which changes rarely.
+     */
+    private fun embedPage(url: String): Pair<Document, String> {
+        val videoId = embedIdRegex.find(url)?.groupValues?.get(1)
+        val mirror = lastMirror?.takeIf { System.currentTimeMillis() - it.second < MIRROR_TTL_MS }?.first
+        if (videoId != null && mirror != null) {
+            val mirrorUrl = "$mirror/e/$videoId"
+            val document = runCatching { clientDdos.newCall(GET(mirrorUrl, headers)).execute().asJsoup() }.getOrNull()
+            if (document?.selectFirst("script[type=application/json]") != null) return document to mirrorUrl
+        }
+
+        val document = clientDdos.newCall(GET(url, headers)).execute().asJsoup()
+        val redirectUrl = document.selectFirst("script")?.data()?.let { redirectRegex.find(it) }?.groupValues?.get(1)
+            ?: return document to url
+        redirectUrl.toHttpUrlOrNull()?.let { lastMirror = "${it.scheme}://${it.host}" to System.currentTimeMillis() }
+        return clientDdos.newCall(GET(redirectUrl, headers)).execute().asJsoup() to redirectUrl
+    }
+
     fun videosFromUrl(url: String, prefix: String = ""): List<Video> {
         val videoList = mutableListOf<Video>()
-        var document = clientDdos.newCall(GET(url, headers)).execute().asJsoup()
-        var baseUrl = url
-        val scriptData = document.selectFirst("script")?.data()
-        val redirectMatch = scriptData?.let { redirectRegex.find(it) }
-
-        if (redirectMatch != null) {
-            val originalUrl = redirectMatch.groupValues[1]
-            baseUrl = originalUrl
-            document = clientDdos.newCall(GET(originalUrl, headers)).execute().asJsoup()
-        }
+        val (document, baseUrl) = embedPage(url)
 
         val encodedString = document.selectFirst("script[type=application/json]")?.data()
             ?.trim()?.substringAfter("[\"")?.substringBeforeLast("\"]") ?: return emptyList()
@@ -172,5 +187,13 @@ class VoeExtractor(private val client: OkHttpClient, private val headers: Header
     private fun base64Decode(input: String): String {
         val decodedBytes = Base64.decode(input, Base64.DEFAULT)
         return String(decodedBytes, Charsets.ISO_8859_1)
+    }
+
+    private companion object {
+        // Origin of the last mirror voe.sx redirected to, with when it was seen.
+        @Volatile
+        var lastMirror: Pair<String, Long>? = null
+
+        const val MIRROR_TTL_MS = 24 * 60 * 60 * 1000L
     }
 }
