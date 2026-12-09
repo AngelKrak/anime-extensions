@@ -50,7 +50,7 @@ class MegaExtractor(private val client: OkHttpClient, headers: Headers) {
      */
     suspend fun videosFromTransferUrl(url: String, prefix: String = ""): List<Video> {
         val link = url.toHttpUrl()
-        require(link.host == TRANSFER_HOST && link.pathSegments.firstOrNull() == "t") { "Not a Transfer.it link" }
+        require(link.host.removePrefix("www.") == TRANSFER_HOST && link.pathSegments.firstOrNull() == "t") { "Not a Transfer.it link" }
         val transferId = link.pathSegments.getOrNull(1)
         require(transferId != null && TRANSFER_ID.matches(transferId)) { "Invalid Transfer.it link" }
 
