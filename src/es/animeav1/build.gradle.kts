@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "AnimeAv1"
-    versionCode = 11
+    versionCode = 9
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
