@@ -20,6 +20,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -88,7 +89,7 @@ abstract class DramaDunyam : AniSource() {
                     ?: document.selectFirst("meta[property=og:image], meta[name=twitter:image]")?.attr("content")?.takeIf(String::isNotBlank)
                     ?: thumbnail_url
                 genre = document.select("a[href*='/genero/'], a[href*='/tag/']").joinToString { it.text() }.ifBlank { genre }
-                status = if (document.text().contains("Continuará", true)) SAnime.ONGOING else SAnime.COMPLETED
+                status = if (document.text().contains("Continuará", true)) SAnime.ONGOING else SAnime.UNKNOWN
             }
         } else {
             anime
@@ -99,7 +100,7 @@ abstract class DramaDunyam : AniSource() {
             val slug = anime.url.trimEnd('/')
             val episodeCount = Regex("(?i)(\\d+)\\s+episodios").find(document.text())?.groupValues?.get(1)?.toIntOrNull() ?: episodeLinks.size
             if (episodeCount > episodeLinks.size && episodeLinks.size <= 1) {
-                (1..episodeCount).map { number ->
+                (episodeCount downTo 1).map { number ->
                     SEpisode.create().apply {
                         name = "Episodio $number"
                         episode_number = number.toFloat()
@@ -117,7 +118,7 @@ abstract class DramaDunyam : AniSource() {
                         name = link.text().trim().ifBlank { "Episodio ${number.toInt()}" }
                         episode_number = number
                     }
-                }.distinctBy { it.episode_number }.sortedBy { it.episode_number }
+                }.distinctBy { it.episode_number }.sortedByDescending { it.episode_number }
             }
         } else {
             episodes
@@ -137,31 +138,40 @@ abstract class DramaDunyam : AniSource() {
         Regex("https?:\\\\?/\\\\?/[^\\\"'\\s<>]+", RegexOption.IGNORE_CASE).findAll(document.html()).forEach {
             urls += it.value.replace("\\/", "/").replace("\\u0026", "&")
         }
-        return urls.filter(::isSupportedHost).map { Hoster(hosterUrl = it, hosterName = it.toHttpUrlOrNull()?.host.orEmpty(), internalData = it) }
+        return urls.filter { resolverFor(it) != null }.map { Hoster(hosterUrl = it, hosterName = it.toHttpUrlOrNull()?.host.orEmpty(), internalData = it) }
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val url = hoster.internalData.ifBlank { hoster.hosterUrl }
-        return (
-            when {
-                url.contains("voe", true) -> VoeExtractor(client, headers).videosFromUrl(url)
-                url.contains("mp4upload", true) -> Mp4uploadExtractor(client).videosFromUrl(url, headers)
-                url.contains("mega.nz", true) || url.contains("mega.co.nz", true) -> MegaExtractor(client, headers).videosFromUrl(url)
-                url.contains("transfer.it", true) -> MegaExtractor(client, headers).videosFromTransferUrl(url)
-                url.contains("streamwish", true) || url.contains("wish", true) -> StreamWishExtractor(client, headers).videosFromUrl(url)
-                url.contains("dood", true) -> DoodExtractor(client).videosFromUrl(url)
-                url.contains("vidhide", true) || url.contains("streamhide", true) -> VidHideExtractor(client, headers).videosFromUrl(url)
-                url.contains("yourupload", true) -> YourUploadExtractor(client).videoFromUrl(url, headers = headers)
-                url.substringBefore('?').endsWith(".m3u8", true) || url.substringBefore('?').endsWith(".mp4", true) -> listOf(Video(videoUrl = url, videoTitle = "DramaDünyam · vertical", headers = headers))
-                else -> emptyList()
-            }
-            ).distinctBy { it.videoUrl }
+        return resolverFor(url)?.invoke().orEmpty().distinctBy { it.videoUrl }
     }
-    private fun isSupportedHost(url: String): Boolean {
-        val host = url.toHttpUrlOrNull()?.host.orEmpty().lowercase()
-        return listOf("voe", "mp4upload", "mega", "transfer.it", "streamwish", "dood", "vidhide", "streamhide", "yourupload").any(host::contains) ||
-            url.substringBefore('?').endsWith(".m3u8", true) || url.substringBefore('?').endsWith(".mp4", true)
+
+    private fun HttpUrl.isHost(vararg domains: String) = domains.any { host == it || host.endsWith(".$it") }
+
+    // Mirror domains of these hosts change often, so they are matched by name inside the hostname only.
+    private fun HttpUrl.hostHas(vararg names: String) = names.any { it in host }
+
+    private fun HttpUrl.isDirectMedia() = encodedPath.endsWith(".m3u8", true) || encodedPath.endsWith(".mp4", true)
+
+    private fun resolverFor(url: String): (suspend () -> List<Video>)? {
+        val httpUrl = url.toHttpUrlOrNull() ?: return null
+        return when {
+            httpUrl.hostHas("voe") -> suspend { VoeExtractor(client, headers).videosFromUrl(url) }
+            httpUrl.isHost("mp4upload.com") -> suspend { Mp4uploadExtractor(client).videosFromUrl(url, headers) }
+            httpUrl.isHost("mega.nz", "mega.co.nz") -> suspend { MegaExtractor(client, headers).videosFromUrl(url) }
+            httpUrl.isHost("transfer.it") -> suspend { MegaExtractor(client, headers).videosFromTransferUrl(url) }
+            httpUrl.hostHas("streamwish", "wish") -> suspend { StreamWishExtractor(client, headers).videosFromUrl(url) }
+            httpUrl.hostHas("dood") -> suspend { DoodExtractor(client).videosFromUrl(url) }
+            httpUrl.hostHas("vidhide", "streamhide") -> suspend { VidHideExtractor(client, headers).videosFromUrl(url) }
+            httpUrl.isHost("yourupload.com") -> suspend { YourUploadExtractor(client).videoFromUrl(url, headers = headers) }
+            httpUrl.isDirectMedia() -> suspend { listOf(Video(videoUrl = url, videoTitle = "Drama Dunyam · vertical", headers = headers)) }
+            else -> null
+        }
     }
+
+    override fun getAnimeUrl(anime: SAnime): String = absolute(anime.url)
+
+    override fun getEpisodeUrl(episode: SEpisode): String = absolute(episode.url)
 
     private fun absolute(path: String): String {
         if (path.startsWith("http")) return path

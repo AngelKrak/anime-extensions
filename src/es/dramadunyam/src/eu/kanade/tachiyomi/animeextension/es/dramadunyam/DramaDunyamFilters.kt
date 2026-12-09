@@ -4,7 +4,7 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 
 object DramaDunyamFilters {
-    private val sections = arrayOf("Automático", "Popular", "Nuevo", "Ranking", "Plataformas", "Doblados")
+    private val sections = arrayOf("Automático", "Popular", "Nuevo", "Ranking", "Doblados")
     private val platforms = arrayOf(
         "Todos", "ShortMax", "NetShort", "DramaBox", "DramaWave", "ReelShort", "StarDust", "DramaBite", "FlexTV", "FreeReels",
         "RapidTV", "SodaReels", "VibeShort", "ShortBox", "PineDrama", "StarShort", "ShortWave", "BiliTV", "Storyreel", "FlickReels",
