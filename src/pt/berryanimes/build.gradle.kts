@@ -1,0 +1,22 @@
+import io.github.keiyoushi.gradle.api.ContentWarning
+
+plugins {
+    alias(kei.plugins.extension)
+}
+
+yuzono {
+    name = "Berry Animes"
+    versionCode = 11
+    contentWarning = ContentWarning.SAFE
+    libVersion = "16"
+
+    source {
+        lang = "pt-BR"
+        baseUrl = "https://berryanimes.com"
+    }
+}
+
+dependencies {
+    implementation(project(":lib:playlistutils"))
+    implementation(project(":lib:bloggerextractor"))
+}
