@@ -1,0 +1,7 @@
+# Extensions from the community repos that were reviewed and left out on purpose, as
+# <repo>:<lang>/<name>. find-community-sources.sh skips them.
+
+# Site closed; yuzono removed it too.
+nox:pt/doramogo
+# Duplicate of en/anikoto, built on an incompatible anikototheme.
+sb:all/anikoto

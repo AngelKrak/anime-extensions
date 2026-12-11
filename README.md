@@ -98,6 +98,9 @@ Estos repositorios se actualizan solos desde GitHub Actions cada vez que cambia 
 - **`sync_upstream.yml`**: cada día fusiona `yuzono/anime-extensions` en `master`. Si hay conflictos, la
   ejecución falla y hay que resolverlos a mano.
 - **`mirror.yml`**: copia todas las ramas y etiquetas a Codeberg.
+- **`community_sources.yml`**: cada lunes revisa si ProjectNox o salmanbappi agregaron extensiones que
+  aquí no están y las lista en un issue. Se portan a mano; para descartar una, se agrega a
+  `.github/community-ignore.txt`.
 
 Secretos del repositorio:
 

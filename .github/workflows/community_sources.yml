@@ -1,0 +1,47 @@
+# Checks once a week whether ProjectNox or salmanbappi added extensions this repo doesn't have, and keeps
+# one issue listing them. Porting stays manual: their code needs adapting to this build.
+name: Community Sources
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'angelkrak2013/anime-extensions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update the new extensions issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Extensiones nuevas en ProjectNox / salmanbappi"
+        run: |
+          found=$(.github/scripts/find-community-sources.sh)
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+
+          if [ -z "$found" ]; then
+            [ -n "$issue" ] && gh issue close "$issue" --comment "Ya no hay extensiones nuevas por portar."
+            exit 0
+          fi
+
+          body=$(printf '%s\n\n%s\n\n%s\n' \
+            "Estas extensiones existen en ProjectNox o salmanbappi pero no en este repo:" \
+            "$found" \
+            "Para descartar una, agrégala a \`.github/community-ignore.txt\`.")
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
