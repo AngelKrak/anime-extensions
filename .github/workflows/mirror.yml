@@ -29,10 +29,12 @@ jobs:
             url: https://github.com/AngelKrak/anime-extensions.git
             user: x-access-token
             secret: BACKUP_PAT
+            codeberg-links: false
           - name: Codeberg
             url: https://codeberg.org/AngelKrak/anime-extensions.git
             user: AngelKrak
             secret: CODEBERG_TOKEN
+            codeberg-links: true
     name: Mirror to ${{ matrix.target.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,12 +42,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Codeberg gets master plus one commit that points the README links at Codeberg.
+      - name: Point README links at Codeberg
+        if: matrix.target.codeberg-links
+        run: |
+          git config user.name "angelkrak2013"
+          git config user.email "367652597+angelkrak2013@users.noreply.github.com"
+          git switch --detach origin/master
+          python3 .github/scripts/codeberg-urls.py source README.md
+          git commit -qam "README: Point links at Codeberg"
+
       - name: Push every branch and tag
         env:
           MIRROR_URL: ${{ matrix.target.url }}
           MIRROR_USER: ${{ matrix.target.user }}
           MIRROR_TOKEN: ${{ secrets[matrix.target.secret] }}
+          CODEBERG_LINKS: ${{ matrix.target.codeberg-links }}
         run: |
+          refs=("refs/remotes/origin/*:refs/heads/*" "^refs/remotes/origin/HEAD" "refs/tags/*:refs/tags/*")
+          if [ "$CODEBERG_LINKS" = "true" ]; then
+            refs+=("^refs/remotes/origin/master" "HEAD:refs/heads/master")
+          fi
           auth=$(printf '%s:%s' "$MIRROR_USER" "$MIRROR_TOKEN" | base64 -w0)
-          git -c http.extraHeader="Authorization: Basic $auth" push --force --prune "$MIRROR_URL" \
-            "refs/remotes/origin/*:refs/heads/*" "^refs/remotes/origin/HEAD" "refs/tags/*:refs/tags/*"
+          git -c http.extraHeader="Authorization: Basic $auth" push --force --prune "$MIRROR_URL" "${refs[@]}"

@@ -262,10 +262,16 @@ jobs:
           committer_name: angelkrak2013
           committer_email: 367652597+angelkrak2013@users.noreply.github.com
 
+      # Codeberg gets the published branch plus one commit that points its README, repo.json and
+      # index APK/icon URLs at Codeberg.
       - name: Mirror repo to Codeberg
         env:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          SCRIPTS: ${{ github.ref_name }}/.github/scripts
         run: |
+          python "$SCRIPTS/codeberg-urls.py" repo repo
+          git -C repo -c user.name=angelkrak2013 -c user.email=367652597+angelkrak2013@users.noreply.github.com \
+            commit -qam "Point links at Codeberg"
           auth=$(printf 'AngelKrak:%s' "$CODEBERG_TOKEN" | base64 -w0)
           git -C repo -c http.extraHeader="Authorization: Basic $auth" push --force \
             https://codeberg.org/AngelKrak/anime-repo.git HEAD:refs/heads/repo
