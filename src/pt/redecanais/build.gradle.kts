@@ -16,6 +16,13 @@ yuzono {
     }
 }
 
+// This module's NanoHTTPD 2.3.1 and core's NanoHTTPD fork both ship these files.
+android {
+    packaging {
+        resources.pickFirsts += "META-INF/nanohttpd/*"
+    }
+}
+
 dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 }
