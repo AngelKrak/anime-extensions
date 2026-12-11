@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Anime Ninja"
-    versionCode = 66
+    versionCode = 67
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
     theme = "dooplay"
@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:i18n"))
     implementation(project(":lib:luluextractor"))
+    implementation(project(":lib:megaextractor"))
     implementation(project(":lib:mixdropextractor"))
     implementation(project(":lib:mp4uploadextractor"))
     implementation(project(":lib:savefileextractor"))
@@ -32,4 +33,5 @@ dependencies {
     implementation(project(":lib:universalextractor"))
     implementation(project(":lib:uqloadextractor"))
     implementation(project(":lib:vidhideextractor"))
+    implementation(project(":lib:voeextractor"))
 }

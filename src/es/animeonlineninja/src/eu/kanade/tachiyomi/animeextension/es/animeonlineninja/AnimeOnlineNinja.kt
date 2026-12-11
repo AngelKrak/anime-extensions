@@ -5,6 +5,7 @@ import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.savefileextractor.SavefileExtractor
@@ -13,6 +14,7 @@ import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.uqloadextractor.UqloadExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
+import aniyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -109,6 +111,12 @@ abstract class AnimeOnlineNinja : DooPlay() {
                 url = "${anime.url}#$SEASON_FRAGMENT$number"
                 title = season.selectFirst("span.title")?.ownText()?.ifEmpty { null } ?: intl.format("season_name", number)
                 thumbnail_url = anime.thumbnail_url
+                // The app may show a season without fetching its details, so it starts with the series' ones.
+                description = anime.description
+                genre = anime.genre
+                status = anime.status
+                author = anime.author
+                artist = anime.artist
                 season_number = number.toDouble()
                 fetch_type = FetchType.Episodes
             }
@@ -235,6 +243,10 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "DoodStream" -> doodExtractor.videosFromUrl(url, label, false)
             "SaveFiles" -> savefileExtractor.videosFromUrl(url, "$label ")
             "Lulu" -> luluExtractor.videosFromUrl(url, "$label ")
+            "Voe" -> voeExtractor.videosFromUrl(url, "$label ")
+            "Mega" -> megaExtractor.videosFromUrl(url, "$label ").map { it.withSoftwareDecoding() }
+            "Hexload" -> hexloadExtractor.videosFromUrl(url, "$label ")
+            "HLS" -> listOf(Video(videoUrl = url, videoTitle = "$label HLS", headers = zillaHeaders(url)))
             else -> null
         }
     }
@@ -249,6 +261,20 @@ abstract class AnimeOnlineNinja : DooPlay() {
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val savefileExtractor by lazy { SavefileExtractor(client, preferences) }
     private val luluExtractor by lazy { LuluExtractor(client, headers) }
+    private val voeExtractor by lazy { VoeExtractor(client, headers) }
+    private val megaExtractor by lazy { MegaExtractor(client, headers) }
+    private val hexloadExtractor by lazy { HexloadExtractor(client, headers) }
+
+    // Zilla only serves its playlist parts to requests that look like its own player.
+    private fun zillaHeaders(url: String) = headers.newBuilder()
+        .set("Referer", "https://${url.toHttpUrl().host}/")
+        .set("Sec-Fetch-Site", "same-origin")
+        .set("Sec-Fetch-Mode", "cors")
+        .set("Sec-Fetch-Dest", "empty")
+        .build()
+
+    // MEGA streams are decrypted by a local server, which hardware decoders often fail to keep up with.
+    private fun Video.withSoftwareDecoding() = copy(mpvArgs = mpvArgs.filterNot { it.first == "hwdec" } + ("hwdec" to "no"))
     private val universalExtractor by lazy { UniversalExtractor(client) }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
@@ -303,7 +329,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
         private const val PREF_LANG_KEY = "preferred_lang"
         private const val PREF_LANG_DEFAULT = "SUB"
         private const val PREF_SERVER_KEY = "preferred_server"
-        private const val PREF_SERVER_DEFAULT = "StreamWish"
+        private const val PREF_SERVER_DEFAULT = "Filemoon"
 
         private val SERVERS = linkedMapOf(
             "StreamWish" to listOf("streamwish", "wish", "vibuxer", "swdyu", "iplayerhls", "streamgg"),
@@ -313,9 +339,14 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Mp4Upload" to listOf("mp4upload"),
             "StreamTape" to listOf("streamtape", "stape", "shavetape"),
             "MixDrop" to listOf("mixdrop", "mxdrop"),
-            "DoodStream" to listOf("dood", "d000d", "d0000d", "ds2play", "ds2video"),
+            "DoodStream" to listOf("dood", "d000d", "d0000d", "ds2play", "ds2video", "playmogo"),
             "SaveFiles" to listOf("savefiles"),
-            "Lulu" to listOf("luluvid", "lulustream", "luluvdo"),
+            "Lulu" to listOf("luluvid", "lulustream", "luluvdo", "lplaygo", "luplaylu"),
+            // VOE hides behind ever-changing redirect domains; these are the ones the site uses.
+            "Voe" to listOf("voe", "juliaeachsomeone", "loritrainingstate"),
+            "Mega" to listOf("mega.nz"),
+            "Hexload" to listOf("hexload"),
+            "HLS" to listOf("zilla-networks"),
         )
     }
 }
