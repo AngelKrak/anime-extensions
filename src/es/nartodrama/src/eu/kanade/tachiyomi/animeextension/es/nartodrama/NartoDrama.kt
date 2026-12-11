@@ -17,16 +17,31 @@ import keiyoushi.utils.firstInstance
 import keiyoushi.utils.parseAs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.io.IOException
 
 @Source
 abstract class NartoDrama : AniSource() {
 
     override val supportsLatest = true
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3).addInterceptor(::requireBrowserCheck)
+
+    // Until a browser has run the site's check script and stored its cookie, every page is a short
+    // "Loading" stub instead of the real HTML.
+    private fun requireBrowserCheck(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        val isHtml = response.header("Content-Type")?.startsWith("text/html") == true
+        if (isHtml && response.peekBody(BROWSER_CHECK_PEEK).string().contains("<title>Loading")) {
+            response.close()
+            throw IOException("Abre Narto Drama en WebView para verificar el navegador y vuelve a intentarlo")
+        }
+        return response
+    }
 
     private fun siteUrl(path: String = "/") = "$baseUrl$path".toHttpUrl().newBuilder().addQueryParameter("lang", LANG)
 
@@ -185,6 +200,7 @@ abstract class NartoDrama : AniSource() {
 
     companion object {
         private const val LANG = "es-ES"
+        private const val BROWSER_CHECK_PEEK = 2048L
         private const val SEARCH_PAGE_SIZE = 24
         private const val PROVIDER_PAGE_SIZE = 24
     }
