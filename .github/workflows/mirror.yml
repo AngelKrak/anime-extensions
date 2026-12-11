@@ -1,4 +1,5 @@
-# Keeps the backup copies of the source code in step with this repository:
+# Keeps the backup copies of the source code in step with this repository, each pushed with a
+# token of its owner (BACKUP_PAT for AngelKrak on GitHub, CODEBERG_TOKEN on Codeberg):
 # github.com/AngelKrak/anime-extensions and codeberg.org/AngelKrak/anime-extensions.
 name: Mirror Sync
 
@@ -27,7 +28,7 @@ jobs:
           - name: GitHub
             url: https://github.com/AngelKrak/anime-extensions.git
             user: x-access-token
-            secret: BOT_PAT
+            secret: BACKUP_PAT
           - name: Codeberg
             url: https://codeberg.org/AngelKrak/anime-extensions.git
             user: AngelKrak

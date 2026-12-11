@@ -82,7 +82,8 @@ Los espejos se actualizan solos desde GitHub Actions; no hay que subir cambios a
 - **`mirror.yml`**: copia todas las ramas y tags a los respaldos de GitHub y Codeberg.
 
 Los secretos que necesita el repositorio principal son `SIGNING_KEY`, `ALIAS`, `KEY_STORE_PASSWORD`,
-`KEY_PASSWORD`, `BOT_PAT` y `CODEBERG_TOKEN`.
+`KEY_PASSWORD`, `BOT_PAT` (token de angelkrak2013), `BACKUP_PAT` (token de AngelKrak) y
+`CODEBERG_TOKEN`.
 
 ## Desarrollo
 
