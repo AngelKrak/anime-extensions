@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Nepu"
     className = "Nepu"
-    versionCode = 1176
+    versionCode = 1177
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

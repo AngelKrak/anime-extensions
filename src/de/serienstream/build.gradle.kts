@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Serienstream"
-    versionCode = 36
+    versionCode = 37
     contentWarning = ContentWarning.SAFE
     libVersion = "14"
 

@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Anime-Base"
-    versionCode = 49
+    versionCode = 50
     contentWarning = ContentWarning.MIXED
     libVersion = "14"
 
