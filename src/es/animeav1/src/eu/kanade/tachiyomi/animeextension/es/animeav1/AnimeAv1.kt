@@ -89,6 +89,7 @@ abstract class AnimeAv1 :
         private val SERVER_REGEX = Regex("""\{\s*server\s*:\s*"([^"]*)"\s*,\s*url\s*:\s*"([^"]*)"\s*\}""")
         private val SUB_REGEX = Regex("""SUB\s*:\s*\[([^]]*)]""")
         private val DUB_REGEX = Regex("""DUB\s*:\s*\[([^]]*)]""")
+        private val EPISODE_PATH_REGEX = Regex("""(?:https?://[^/]+)?/media/[^/]+/\d+/?""")
         private val EPISODE_LIST_REGEX = Regex("""episodes\s*:\s*\[([^]]*)]""")
         private val EPISODE_REGEX = Regex("""\{\s*id\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*number\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\}""")
         private val CREATED_AT_REGEX = Regex("""createdAt\s*:\s*"([^"]+)"""")
@@ -127,13 +128,17 @@ abstract class AnimeAv1 :
         val document = response.useAsJsoup()
         val elements = document.select("article[class*=\"group/item\"]")
         val nextPage = document.select(".pointer-events-none:not([class*=\"max-sm:hidden\"]) ~ a").any()
-        val animeList = elements.map { element ->
-            SAnime.create().apply {
-                setUrlWithoutDomain(element.selectFirst("a")?.attr("abs:href").orEmpty())
-                title = element.select("header h3").text()
-                thumbnail_url = element.selectFirst(".bg-current img")?.attr("abs:src")
+        // Anime pages reuse these cards for their episodes, which the app's website suggestions
+        // would otherwise list as untitled anime.
+        val animeList = elements
+            .filterNot { it.selectFirst("a")?.attr("href").orEmpty().matches(EPISODE_PATH_REGEX) }
+            .map { element ->
+                SAnime.create().apply {
+                    setUrlWithoutDomain(element.selectFirst("a")?.attr("abs:href").orEmpty())
+                    title = element.select("header h3").text()
+                    thumbnail_url = element.selectFirst(".bg-current img")?.attr("abs:src")
+                }
             }
-        }
         return AnimesPage(animeList, nextPage)
     }
 
@@ -313,7 +318,7 @@ abstract class AnimeAv1 :
     private val universalExtractor by lazy { UniversalExtractor(client) }
 
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
-    private val unsExtractor by lazy { UnsExtractor(client, headers, baseUrl.toHttpUrl().host) }
+    private val unsExtractor by lazy { UnsExtractor(client, headers) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
 
