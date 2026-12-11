@@ -12,6 +12,52 @@ Anikku/Animiru is a free and open source anime player for Android 8.0 and above.
 
 This repository contains the available extension catalogues for the [Anikku](https://github.com/komikku-app/anikku) or [Animiru](https://github.com/animiruorg/animiru) forks.
 
+## About this fork
+
+This is a personal fork of [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions). It tracks
+upstream `master` and adds extensions that upstream doesn't ship:
+
+### Own extensions
+
+- **Spanish**: TV Anime, AnimeDBS, Drama Dunyam, Narto Drama
+- `lib/megaextractor` also resolves Transfer.it links.
+
+### Ported from other community repos
+
+These were copied from their source repos and adapted to this build (lib package names, `yuzono { }`
+DSL, icons). Credit goes to their original authors.
+
+From [ProjectNox-org/anime-fonte-extensoes](https://github.com/ProjectNox-org/anime-fonte-extensoes):
+
+- **Portuguese (BR)** (28): Anikatsu, Anikyuu, AnimePlay, Animes HD, Animes Tokyo, AnimesOnline Blue, AnimesOnlines Net, AnimesROLL, AnimeXHD, Animy, Anistream, Aniture PT, Berry Animes, CineVEO, DarkMahou, HypeTv, New Reiwa, Pobreflix Irish, Rede Canais, RedeToons, Saimo TV, SeriesFlixNow, Startflix, Streamberry, Tomato, TopAnimes, WatchAnimeHentai, YUMEFREE
+
+The Nox versions of Animes Digital and DattebayoBR, which fix playback and add filters, replace the
+upstream ones.
+
+From [salmanbappi/sb-extensions-source](https://github.com/salmanbappi/sb-extensions-source):
+
+- **Multi** (12): 4KHDHub, Anidap, Animex, Anivix, Castle TV, Lunar, Moviebox, Movix, Nepu, NetMirror, NetMovie, Seanime
+- **Bengali** (20): AgniSYS, Amader FTP, Bas play, BDIX Live TV, Bijoy, Cineplexbd, Dflix, DhakaFlix 2, Fanush, Fojik, FtpBd, ICC FTP, InfoMedia, Live Sports, Mango Live TV, Nagordola, Nowhdtime, Roar zone tv, RoarZone, Udvash
+- **English** (42): 1MinDrama, 2Dhive, AllAnime, AniChan, Anigato, Anikura, AniLab, AniLight, AnimeSaga, Animesalt, AnimeStream, Animostream, ANIMOTVSLASH, AniNeko, AniSnatch, Anitummy, Bingr, CinemaCity, Cinemaos, Dramanice, FboxTV, Flixer, Fullraces, Gogoanime, HiAnime (ms), Hianimes, Itachi, Miruro.tv, Movies2Watch, Moviewala, Myasiantv, Oneshows, OneTouch TV, Pornhub, Vegamovies, Vidbox, WatchAnimeZ, Watchroo, Zanix, Zanora, ZinkMovies, ZoroTv
+- **Hindi** (4): DesiDubAnime, SubDubAnime, Toonhub4u, WatchAnimeWorld
+
+Many of the Bengali sources are BDIX/FTP servers that only work from Bangladeshi ISPs. The
+salmanbappi sources need the `extensions.utils` helpers and `AnimeHttpHosterSource` in `core`, the
+`jellyfin` theme, a few extractor libs and their changes to `cloudflareinterceptor` and `anilib`,
+all ported along with them.
+
+The repository link below installs the **upstream** Yūzōnō catalogue, which doesn't include the
+extensions listed above. Build them from this fork with
+`./gradlew :src:<lang>:<source>:assembleDebug`.
+
+### Syncing with upstream
+
+```bash
+git fetch upstream
+git switch master && git merge --ff-only upstream/master
+git push origin master
+```
+
 ## Recommended apps
 
 ### [Anikku](https://github.com/komikku-app/anikku)
