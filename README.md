@@ -26,12 +26,21 @@ https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.min.json
 
 3. Vuelve a **Explorar → Extensiones** e instala las fuentes que quieras.
 
-Si tu app acepta el formato nuevo (Protobuf), también puedes usar `https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.pb`.
+<!-- github-only -->
+Si GitHub no carga en tu red, usa la misma lista desde Codeberg:
+
+```text
+https://codeberg.org/AngelKrak/anime-repo/raw/branch/repo/index.min.json
+```
+
+<!-- /github-only -->
+Si tu app admite el índice en formato Protobuf, también puedes usar `index.pb` en lugar de
+`index.min.json` en la URL.
 
 ## Qué es este repositorio
 
-Es un fork de [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions) que se sincroniza
-automáticamente con él todos los días y además incluye extensiones que yuzono no publica.
+Es un fork de [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions): incluye todas sus
+extensiones, se sincroniza con él cada día y agrega otras que yuzono no publica.
 
 ### Extensiones propias
 
@@ -40,8 +49,8 @@ automáticamente con él todos los días y además incluye extensiones que yuzon
 
 ### Extensiones de otros repositorios de la comunidad
 
-Se copiaron de sus repositorios originales y se adaptaron a este build (nombres de paquete de las libs,
-DSL `yuzono { }`, iconos). El crédito es de sus autores.
+Se copiaron de sus repositorios originales y se adaptaron a este proyecto (nombres de paquete de las
+libs, bloque `yuzono { }` e iconos). El crédito es de sus autores.
 
 De [ProjectNox-org/anime-fonte-extensoes](https://github.com/ProjectNox-org/anime-fonte-extensoes):
 
@@ -57,33 +66,47 @@ De [salmanbappi/sb-extensions-source](https://github.com/salmanbappi/sb-extensio
 - **Inglés** (42): 1MinDrama, 2Dhive, AllAnime, AniChan, Anigato, Anikura, AniLab, AniLight, AnimeSaga, Animesalt, AnimeStream, Animostream, ANIMOTVSLASH, AniNeko, AniSnatch, Anitummy, Bingr, CinemaCity, Cinemaos, Dramanice, FboxTV, Flixer, Fullraces, Gogoanime, HiAnime (ms), Hianimes, Itachi, Miruro.tv, Movies2Watch, Moviewala, Myasiantv, Oneshows, OneTouch TV, Pornhub, Vegamovies, Vidbox, WatchAnimeZ, Watchroo, Zanix, Zanora, ZinkMovies, ZoroTv
 - **Hindi** (4): DesiDubAnime, SubDubAnime, Toonhub4u, WatchAnimeWorld
 
-Muchas fuentes bengalíes son servidores BDIX/FTP que solo funcionan desde proveedores de internet de
-Bangladés.
+Muchas de las fuentes en bengalí son servidores BDIX/FTP que solo funcionan con proveedores de
+internet de Bangladés.
 
 ## Dónde vive cada cosa
 
+<!-- github-only -->
 | Repositorio | Contenido |
 |---|---|
 | [angelkrak2013/anime-extensions](https://github.com/angelkrak2013/anime-extensions) | **Principal.** Código fuente y CI que compila, firma y publica los APK. |
 | [angelkrak2013/anime-repo](https://github.com/angelkrak2013/anime-repo) | Catálogo publicado: APK, iconos e índices (rama `repo`). |
-| [AngelKrak/anime-extensions](https://github.com/AngelKrak/anime-extensions) | Copia de respaldo del código fuente. |
 | [Codeberg: AngelKrak/anime-extensions](https://codeberg.org/AngelKrak/anime-extensions) | Espejo del código fuente. |
 | [Codeberg: AngelKrak/anime-repo](https://codeberg.org/AngelKrak/anime-repo) | Espejo del catálogo publicado. |
 
-Los espejos se actualizan solos desde GitHub Actions; no hay que subir cambios a mano a ellos.
+Los espejos de Codeberg se actualizan solos desde GitHub Actions; no hay que subirles cambios a mano.
 
+<!-- /github-only -->
+<!-- codeberg-only
+| Repositorio | Contenido |
+|---|---|
+| [AngelKrak/anime-extensions](https://codeberg.org/AngelKrak/anime-extensions) | Código fuente. |
+| [AngelKrak/anime-repo](https://codeberg.org/AngelKrak/anime-repo) | Catálogo publicado: APK, iconos e índices (rama `repo`). |
+
+Estos repositorios se actualizan solos desde GitHub Actions cada vez que cambia el código.
+
+-->
 ## Cómo funciona la automatización
 
-- **`build_push.yml`**: con cada push a `master`, compila solo las extensiones que cambiaron, las firma
-  con la llave del proyecto y publica el resultado en la rama `repo` de `anime-repo`, que luego copia a
-  Codeberg.
-- **`sync_upstream.yml`**: cada día fusiona `yuzono/anime-extensions` en `master`. Si hay conflictos, el
-  run falla y hay que resolverlos a mano.
-- **`mirror.yml`**: copia todas las ramas y tags a los respaldos de GitHub y Codeberg.
+- **`build_push.yml`**: con cada push a `master` compila las extensiones que cambiaron, las firma con la
+  llave del proyecto y las publica en la rama `repo` de `anime-repo`. Después copia esa rama a Codeberg.
+- **`sync_upstream.yml`**: cada día fusiona `yuzono/anime-extensions` en `master`. Si hay conflictos, la
+  ejecución falla y hay que resolverlos a mano.
+- **`mirror.yml`**: copia todas las ramas y etiquetas a Codeberg.
 
-Los secretos que necesita el repositorio principal son `SIGNING_KEY`, `ALIAS`, `KEY_STORE_PASSWORD`,
-`KEY_PASSWORD`, `BOT_PAT` (token de angelkrak2013), `BACKUP_PAT` (token de AngelKrak) y
-`CODEBERG_TOKEN`.
+Secretos del repositorio:
+
+| Secreto | Uso |
+|---|---|
+| `SIGNING_KEY`, `ALIAS`, `KEY_STORE_PASSWORD`, `KEY_PASSWORD` | Firmar los APK. |
+| `BOT_PAT` | Publicar en `anime-repo` y subir la sincronización diaria. |
+| `BACKUP_PAT`, `CODEBERG_TOKEN` | Actualizar los espejos. |
+| `TMDB_API`, `WYZIE_API` | Claves por defecto de la extensión Mapple. |
 
 ## Desarrollo
 

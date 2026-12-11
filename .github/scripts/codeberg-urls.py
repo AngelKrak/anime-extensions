@@ -10,6 +10,7 @@ Usage:
 """
 
 import gzip
+import re
 import sys
 from pathlib import Path
 
@@ -23,7 +24,14 @@ REPLACEMENTS = [
     (f"https://cdn.jsdelivr.net/gh/{GITHUB_OWNER}/anime-repo@repo", CODEBERG_RAW),
     (f"https://github.com/{GITHUB_OWNER}/anime-repo", f"{CODEBERG}/anime-repo"),
     (f"https://github.com/{GITHUB_OWNER}/anime-extensions", f"{CODEBERG}/anime-extensions"),
+    # Link labels such as [angelkrak2013/anime-repo], once their URLs point at Codeberg.
+    (f"{GITHUB_OWNER}/anime-", "AngelKrak/anime-"),
 ]
+
+# Text meant only for the GitHub copies, such as pointers to Codeberg itself.
+GITHUB_ONLY = re.compile(r"<!-- github-only -->.*?<!-- /github-only -->\n?", re.DOTALL)
+# Text meant only for the Codeberg copies, kept inside a comment so GitHub hides it.
+CODEBERG_ONLY = re.compile(r"<!-- codeberg-only\n(.*?)-->\n?", re.DOTALL)
 
 # The build only runs on GitHub, so its Actions links and status badges stay as they are.
 ACTIONS_URL = f"https://github.com/{GITHUB_OWNER}/anime-extensions/actions"
@@ -31,6 +39,8 @@ ACTIONS_PLACEHOLDER = "\0actions\0"
 
 
 def to_codeberg(text: str) -> str:
+    text = GITHUB_ONLY.sub("", text)
+    text = CODEBERG_ONLY.sub(r"\1", text)
     text = text.replace(ACTIONS_URL, ACTIONS_PLACEHOLDER)
     for github, codeberg in REPLACEMENTS:
         text = text.replace(github, codeberg)
