@@ -1,3 +1,4 @@
+# Builds and signs the extensions changed on master and publishes them to angelkrak2013/anime-repo.
 name: CI
 
 on:
