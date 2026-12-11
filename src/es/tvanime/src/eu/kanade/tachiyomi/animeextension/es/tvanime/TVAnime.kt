@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.tvanime
 
 import androidx.preference.PreferenceScreen
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
@@ -138,16 +139,29 @@ abstract class TVAnime :
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val document = client.get(baseUrl + episode.url).useAsJsoup()
-        return document.select(".watch-server[data-server-url]").mapNotNull { button ->
-            val url = button.attr("data-server-url")
-            val server = Server.from(url) ?: return@mapNotNull null
+        val players = document.select(".watch-server[data-server-url]").mapNotNull { button ->
             val language = button.attr("data-server-language").ifEmpty { "SUB" }
-            Hoster(
-                hosterUrl = url,
-                hosterName = "$language ${button.attr("data-server-name").ifEmpty { server.label }}",
-                internalData = server.name,
-            )
+            hoster(button.attr("data-server-url"), language, button.attr("data-server-name"))
         }
+        // Download mirrors on MEGA's services stream straight from the file, without an embed player.
+        val downloads = document.select(".episode-downloads .download-language-group").flatMap { group ->
+            val language = group.selectFirst(".download-language-badge")?.ownText().orEmpty().ifEmpty { "SUB" }
+            group.select("a.download-item[href]").mapNotNull { link ->
+                val url = link.attr("href")
+                val server = Server.from(url)?.takeIf { it in DOWNLOAD_SERVERS } ?: return@mapNotNull null
+                hoster(url, language, "${server.label} (descarga)")
+            }
+        }
+        return players + downloads
+    }
+
+    private fun hoster(url: String, language: String, name: String): Hoster? {
+        val server = Server.from(url) ?: return null
+        return Hoster(
+            hosterUrl = url,
+            hosterName = "$language ${name.ifEmpty { server.label }}",
+            internalData = server.name,
+        )
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -156,6 +170,8 @@ abstract class TVAnime :
         return when (Server.valueOf(hoster.internalData)) {
             Server.HLS -> listOf(Video(videoUrl = url, videoTitle = "${prefix}HLS", headers = hlsPlayerHeaders(url)))
             Server.MEGA -> megaExtractor.videosFromUrl(url, prefix)
+            Server.TRANSFER -> megaExtractor.videosFromTransferUrl(url, prefix)
+            Server.BYSE -> filemoonExtractor.videosFromUrl(url, "${prefix}Byse:", headers)
             Server.VOE -> voeExtractor.videosFromUrl(url, prefix)
             Server.MP4UPLOAD -> mp4uploadExtractor.videosFromUrl(url, headers, prefix)
             Server.UPNSHARE -> upnShareVideos(url, prefix)
@@ -189,13 +205,17 @@ abstract class TVAnime :
     private class UpnShareResolution(val url: String? = null)
 
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val mp4uploadExtractor by lazy { Mp4uploadExtractor(client) }
     private val universalExtractor by lazy { UniversalExtractor(client) }
 
-    private enum class Server(val label: String, private val hosts: List<String>) {
+    // Byse rotates its domains (byselapuix.com, ...), so it is matched by name instead of by host.
+    private enum class Server(val label: String, private val hosts: List<String>, private val hostPrefix: String? = null) {
         HLS("HLS", listOf("player.zilla-networks.com")),
         MEGA("Mega", listOf("mega.nz", "mega.co.nz")),
+        TRANSFER("TransferIt", listOf("transfer.it")),
+        BYSE("Byse", emptyList(), hostPrefix = "byse"),
         VOE("Voe", listOf("voe.sx")),
         MP4UPLOAD("MP4Upload", listOf("mp4upload.com")),
         UPNSHARE("UPNShare", listOf("uns.bio")),
@@ -204,7 +224,10 @@ abstract class TVAnime :
         companion object {
             fun from(url: String): Server? {
                 val host = url.toHttpUrlOrNull()?.host ?: return null
-                return entries.firstOrNull { server -> server.hosts.any { host == it || host.endsWith(".$it") } }
+                return entries.firstOrNull { server ->
+                    server.hosts.any { host == it || host.endsWith(".$it") } ||
+                        server.hostPrefix?.let { host.removePrefix("www.").startsWith(it) } == true
+                }
             }
         }
     }
@@ -240,6 +263,7 @@ abstract class TVAnime :
     companion object {
         private val COVER_FALLBACK_REGEX = Regex("""src='([^']+)'""")
 
+        private val DOWNLOAD_SERVERS = setOf(Server.MEGA, Server.TRANSFER)
         private const val PREF_LANGUAGE_KEY = "preferred_language"
         private const val PREF_LANGUAGE_DEFAULT = "SUB"
         private const val PREF_SERVER_KEY = "preferred_server"

@@ -17,6 +17,7 @@ yuzono {
 }
 
 dependencies {
+    implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:megaextractor"))
     implementation(project(":lib:mp4uploadextractor"))
     implementation(project(":lib:universalextractor"))
