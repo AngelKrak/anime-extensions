@@ -33,8 +33,8 @@ REPO_ICON_DIR = REPO_DIR / "icon"
 REPO_APK_DIR.mkdir(parents=True, exist_ok=True)
 REPO_ICON_DIR.mkdir(parents=True, exist_ok=True)
 
-APK_BASE_URL = "https://cdn.jsdelivr.net/gh/yuzono/anime-repo@repo/apk"
-ICON_BASE_URL = "https://cdn.jsdelivr.net/gh/yuzono/anime-repo@repo/icon"
+APK_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/apk"
+ICON_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/icon"
 
 to_delete: list[str] = json.loads(sys.argv[1])
 # Every extension was rebuilt from scratch: the build output is the source of truth, so
@@ -128,12 +128,10 @@ for directory, keep in referenced.items():
             file.unlink()
 
 index = index_pb2.Index(
-    name="Yūzōnō",
-        badgeLabel="Yū",
-        signingKey="cbec121aa82ebb02aaa73806992e0368a97d47b5451ed6524816d03084c45905",
-        contact=index_pb2.Contact(
-            website="https://yuzono.github.io", discord="https://discord.gg/85MZhUX688"
-    ),
+    name="AngelKrak",
+    badgeLabel="AK",
+    signingKey="f52fad6b99bed5c018d195ee4b92bc427403555572ff550f698f6de2cc9d4f2c",
+    contact=index_pb2.Contact(website="https://github.com/angelkrak2013/anime-repo"),
     extensionList=index_pb2.ExtensionList(extensions=all_extensions),
 )
 

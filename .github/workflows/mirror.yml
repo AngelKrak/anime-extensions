@@ -1,0 +1,50 @@
+# Keeps the backup copies of the source code in step with this repository:
+# github.com/AngelKrak/anime-extensions and codeberg.org/AngelKrak/anime-extensions.
+name: Mirror Sync
+
+on:
+  push:
+  delete:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */8 * * *"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    if: github.repository == 'angelkrak2013/anime-extensions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: GitHub
+            url: https://github.com/AngelKrak/anime-extensions.git
+            user: x-access-token
+            secret: BOT_PAT
+          - name: Codeberg
+            url: https://codeberg.org/AngelKrak/anime-extensions.git
+            user: AngelKrak
+            secret: CODEBERG_TOKEN
+    name: Mirror to ${{ matrix.target.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push every branch and tag
+        env:
+          MIRROR_URL: ${{ matrix.target.url }}
+          MIRROR_USER: ${{ matrix.target.user }}
+          MIRROR_TOKEN: ${{ secrets[matrix.target.secret] }}
+        run: |
+          auth=$(printf '%s:%s' "$MIRROR_USER" "$MIRROR_TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: Basic $auth" push --force --prune "$MIRROR_URL" \
+            "refs/remotes/origin/*:refs/heads/*" "^refs/remotes/origin/HEAD" "refs/tags/*:refs/tags/*"

@@ -1,0 +1,35 @@
+# Merges yuzono/anime-extensions master into this fork once a day. The push uses BOT_PAT so it
+# starts the CI build; a merge with conflicts fails the run and has to be resolved by hand.
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sync:
+    if: github.repository == 'angelkrak2013/anime-extensions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.BOT_PAT }}
+
+      - name: Merge yuzono/anime-extensions
+        run: |
+          git config user.name "angelkrak2013"
+          git config user.email "367652597+angelkrak2013@users.noreply.github.com"
+          git remote add upstream https://github.com/yuzono/anime-extensions.git
+          git fetch upstream master
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "Already up to date with upstream."
+            exit 0
+          fi
+          git merge --no-edit upstream/master
+          git push origin master

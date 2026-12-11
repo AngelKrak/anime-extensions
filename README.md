@@ -1,106 +1,106 @@
 <div align="center">
 
-|                                                                                                                          Install on Anikku                                                                                                                           |                                            Build                                             |                                                                                 Discord                                                                                 |
-|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------------------:|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------:|
-| [![Install](https://img.shields.io/badge/Click%20here%20to%20install%20repo-gray?style=flat&labelColor=red)](https://intradeus.github.io/http-protocol-redirector/?r=aniyomi://add-repo?url=https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json) | ![CI](https://github.com/yuzono/anime-extensions/actions/workflows/build_push.yml/badge.svg) | [![Discord](https://img.shields.io/discord/1377136877491982366.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/85MZhUX688) |
+| Instalar en Aniyomi | Instalar en Anikku | Build |
+|:---:|:---:|:---:|
+| [![Instalar](https://img.shields.io/badge/Toca%20para%20instalar%20el%20repo-gray?style=flat&labelColor=red)](https://intradeus.github.io/http-protocol-redirector/?r=aniyomi://add-repo?url=https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.min.json) | [![Instalar](https://img.shields.io/badge/Toca%20para%20instalar%20el%20repo-gray?style=flat&labelColor=red)](https://intradeus.github.io/http-protocol-redirector/?r=anikku://add-repo?url=https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.min.json) | [![CI](https://github.com/angelkrak2013/anime-extensions/actions/workflows/build_push.yml/badge.svg)](https://github.com/angelkrak2013/anime-extensions/actions/workflows/build_push.yml) |
 
-![Visitor Count](https://count.getloli.com/get/@yuzono?theme=capoo-2)
 </div>
 
-# ![app icon](./.github/readme-images/app-icon.png) Anikku/Animiru Extensions
-Anikku/Animiru is a free and open source anime player for Android 8.0 and above.
+# ![app icon](./.github/readme-images/app-icon.png) AngelKrak · Código fuente de las extensiones de anime
 
-This repository contains the available extension catalogues for the [Anikku](https://github.com/komikku-app/anikku) or [Animiru](https://github.com/animiruorg/animiru) forks.
+Código fuente en Kotlin de las extensiones de anime para **Aniyomi, Anikku, Animiru** y forks compatibles.
 
-## About this fork
+> [!IMPORTANT]
+> **¿Solo quieres instalar las extensiones?** No necesitas este repositorio: aquí solo está el código.
+> Las extensiones listas para instalar están en
+> [**angelkrak2013/anime-repo**](https://github.com/angelkrak2013/anime-repo).
 
-This is a personal fork of [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions). It tracks
-upstream `master` and adds extensions that upstream doesn't ship:
+## Cómo instalar el catálogo
 
-### Own extensions
+1. Abre la app y ve a **Más → Ajustes → Explorar → Repositorios de extensiones**.
+2. Toca **Agregar** (`+`) y pega esta URL:
 
-- **Spanish**: TV Anime, AnimeDBS, Drama Dunyam, Narto Drama
-- `lib/megaextractor` also resolves Transfer.it links.
+```text
+https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.min.json
+```
 
-### Ported from other community repos
+3. Vuelve a **Explorar → Extensiones** e instala las fuentes que quieras.
 
-These were copied from their source repos and adapted to this build (lib package names, `yuzono { }`
-DSL, icons). Credit goes to their original authors.
+Si tu app acepta el formato nuevo (Protobuf), también puedes usar `https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/index.pb`.
 
-From [ProjectNox-org/anime-fonte-extensoes](https://github.com/ProjectNox-org/anime-fonte-extensoes):
+## Qué es este repositorio
 
-- **Portuguese (BR)** (28): Anikatsu, Anikyuu, AnimePlay, Animes HD, Animes Tokyo, AnimesOnline Blue, AnimesOnlines Net, AnimesROLL, AnimeXHD, Animy, Anistream, Aniture PT, Berry Animes, CineVEO, DarkMahou, HypeTv, New Reiwa, Pobreflix Irish, Rede Canais, RedeToons, Saimo TV, SeriesFlixNow, Startflix, Streamberry, Tomato, TopAnimes, WatchAnimeHentai, YUMEFREE
+Es un fork de [yuzono/anime-extensions](https://github.com/yuzono/anime-extensions) que se sincroniza
+automáticamente con él todos los días y además incluye extensiones que yuzono no publica.
 
-The Nox versions of Animes Digital and DattebayoBR, which fix playback and add filters, replace the
-upstream ones.
+### Extensiones propias
 
-From [salmanbappi/sb-extensions-source](https://github.com/salmanbappi/sb-extensions-source):
+- **Español**: TV Anime, AnimeDBS, Drama Dunyam, Narto Drama.
+- `lib/megaextractor` también resuelve enlaces de Transfer.it.
 
-- **Multi** (12): 4KHDHub, Anidap, Animex, Anivix, Castle TV, Lunar, Moviebox, Movix, Nepu, NetMirror, NetMovie, Seanime
-- **Bengali** (20): AgniSYS, Amader FTP, Bas play, BDIX Live TV, Bijoy, Cineplexbd, Dflix, DhakaFlix 2, Fanush, Fojik, FtpBd, ICC FTP, InfoMedia, Live Sports, Mango Live TV, Nagordola, Nowhdtime, Roar zone tv, RoarZone, Udvash
-- **English** (42): 1MinDrama, 2Dhive, AllAnime, AniChan, Anigato, Anikura, AniLab, AniLight, AnimeSaga, Animesalt, AnimeStream, Animostream, ANIMOTVSLASH, AniNeko, AniSnatch, Anitummy, Bingr, CinemaCity, Cinemaos, Dramanice, FboxTV, Flixer, Fullraces, Gogoanime, HiAnime (ms), Hianimes, Itachi, Miruro.tv, Movies2Watch, Moviewala, Myasiantv, Oneshows, OneTouch TV, Pornhub, Vegamovies, Vidbox, WatchAnimeZ, Watchroo, Zanix, Zanora, ZinkMovies, ZoroTv
+### Extensiones de otros repositorios de la comunidad
+
+Se copiaron de sus repositorios originales y se adaptaron a este build (nombres de paquete de las libs,
+DSL `yuzono { }`, iconos). El crédito es de sus autores.
+
+De [ProjectNox-org/anime-fonte-extensoes](https://github.com/ProjectNox-org/anime-fonte-extensoes):
+
+- **Portugués (BR)** (28): Anikatsu, Anikyuu, AnimePlay, Animes HD, Animes Tokyo, AnimesOnline Blue, AnimesOnlines Net, AnimesROLL, AnimeXHD, Animy, Anistream, Aniture PT, Berry Animes, CineVEO, DarkMahou, HypeTv, New Reiwa, Pobreflix Irish, Rede Canais, RedeToons, Saimo TV, SeriesFlixNow, Startflix, Streamberry, Tomato, TopAnimes, WatchAnimeHentai, YUMEFREE
+
+Las versiones de Nox de Animes Digital y DattebayoBR, que arreglan la reproducción y añaden filtros,
+reemplazan a las de yuzono.
+
+De [salmanbappi/sb-extensions-source](https://github.com/salmanbappi/sb-extensions-source):
+
+- **Multi-idioma** (12): 4KHDHub, Anidap, Animex, Anivix, Castle TV, Lunar, Moviebox, Movix, Nepu, NetMirror, NetMovie, Seanime
+- **Bengalí** (20): AgniSYS, Amader FTP, Bas play, BDIX Live TV, Bijoy, Cineplexbd, Dflix, DhakaFlix 2, Fanush, Fojik, FtpBd, ICC FTP, InfoMedia, Live Sports, Mango Live TV, Nagordola, Nowhdtime, Roar zone tv, RoarZone, Udvash
+- **Inglés** (42): 1MinDrama, 2Dhive, AllAnime, AniChan, Anigato, Anikura, AniLab, AniLight, AnimeSaga, Animesalt, AnimeStream, Animostream, ANIMOTVSLASH, AniNeko, AniSnatch, Anitummy, Bingr, CinemaCity, Cinemaos, Dramanice, FboxTV, Flixer, Fullraces, Gogoanime, HiAnime (ms), Hianimes, Itachi, Miruro.tv, Movies2Watch, Moviewala, Myasiantv, Oneshows, OneTouch TV, Pornhub, Vegamovies, Vidbox, WatchAnimeZ, Watchroo, Zanix, Zanora, ZinkMovies, ZoroTv
 - **Hindi** (4): DesiDubAnime, SubDubAnime, Toonhub4u, WatchAnimeWorld
 
-Many of the Bengali sources are BDIX/FTP servers that only work from Bangladeshi ISPs. The
-salmanbappi sources need the `extensions.utils` helpers and `AnimeHttpHosterSource` in `core`, the
-`jellyfin` theme, a few extractor libs and their changes to `cloudflareinterceptor` and `anilib`,
-all ported along with them.
+Muchas fuentes bengalíes son servidores BDIX/FTP que solo funcionan desde proveedores de internet de
+Bangladés.
 
-The repository link below installs the **upstream** Yūzōnō catalogue, which doesn't include the
-extensions listed above. Build them from this fork with
-`./gradlew :src:<lang>:<source>:assembleDebug`.
+## Dónde vive cada cosa
 
-### Syncing with upstream
+| Repositorio | Contenido |
+|---|---|
+| [angelkrak2013/anime-extensions](https://github.com/angelkrak2013/anime-extensions) | **Principal.** Código fuente y CI que compila, firma y publica los APK. |
+| [angelkrak2013/anime-repo](https://github.com/angelkrak2013/anime-repo) | Catálogo publicado: APK, iconos e índices (rama `repo`). |
+| [AngelKrak/anime-extensions](https://github.com/AngelKrak/anime-extensions) | Copia de respaldo del código fuente. |
+| [Codeberg: AngelKrak/anime-extensions](https://codeberg.org/AngelKrak/anime-extensions) | Espejo del código fuente. |
+| [Codeberg: AngelKrak/anime-repo](https://codeberg.org/AngelKrak/anime-repo) | Espejo del catálogo publicado. |
+
+Los espejos se actualizan solos desde GitHub Actions; no hay que subir cambios a mano a ellos.
+
+## Cómo funciona la automatización
+
+- **`build_push.yml`**: con cada push a `master`, compila solo las extensiones que cambiaron, las firma
+  con la llave del proyecto y publica el resultado en la rama `repo` de `anime-repo`, que luego copia a
+  Codeberg.
+- **`sync_upstream.yml`**: cada día fusiona `yuzono/anime-extensions` en `master`. Si hay conflictos, el
+  run falla y hay que resolverlos a mano.
+- **`mirror.yml`**: copia todas las ramas y tags a los respaldos de GitHub y Codeberg.
+
+Los secretos que necesita el repositorio principal son `SIGNING_KEY`, `ALIAS`, `KEY_STORE_PASSWORD`,
+`KEY_PASSWORD`, `BOT_PAT` y `CODEBERG_TOKEN`.
+
+## Desarrollo
+
+Para empezar, lee [CONTRIBUTING.md](./CONTRIBUTING.md). Para compilar una extensión:
+
+```bash
+./gradlew :src:<idioma>:<fuente>:assembleDebug
+```
+
+Para traer los cambios de yuzono a mano:
 
 ```bash
 git fetch upstream
-git switch master && git merge --ff-only upstream/master
+git switch master && git merge upstream/master
 git push origin master
 ```
 
-## Recommended apps
-
-### [Anikku](https://github.com/komikku-app/anikku)
-
-### [Animiru](https://github.com/animiruorg/animiru)
-
-## How to add the repo
-
-**If you are new to repository/extensions, please read the [Yūzōnō Getting Started guide](https://yuzono.github.io/docs/guides/getting-started#adding-the-extension-repo) first.**
-
-* You can add our repo by visiting the [Yūzōnō Website](https://yuzono.github.io/add-repo-ani)
-* Otherwise, copy & paste the following URL:
-
-```html
-https://raw.githubusercontent.com/yuzono/anime-repo/repo/index.min.json
-```
-
-### Manual downloads
-
-If you prefer to directly download the APK files, they are available via [website](https://yuzono.github.io/extensions-aniyomi/) or directly in this GitHub repository in the [`repo` branch](https://github.com/yuzono/anime-repo/tree/repo/apk).
-
-## Requests
-
-To request a new source or bug fix, [create an issue](https://github.com/yuzono/aniyomi-extensions/issues/new/choose).
-
-Please note that creating an issue does not mean that the source will be added or fixed in a timely
-fashion, because the work is volunteer-based. Some sources may also be impossible to do or prohibitively
-difficult to maintain.
-
-If you would like to see a request fulfilled and have the necessary skills to do so, consider contributing!
-Issues are up-for-grabs for any developer if there is no assigned user already.
-
-## Contributing
-
-Contributions are welcome!
-
-Check out the repo's [issue backlog](https://github.com/yuzono/anime-extensions/issues) for source requests and bug reports.
-
-To get started with development, see [CONTRIBUTING.md](./CONTRIBUTING.md).
-
-It might also be good to read our [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
-
-## License
+## Licencia
 
     Copyright 2015 Javier Tomás
 
@@ -116,11 +116,10 @@ It might also be good to read our [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
     See the License for the specific language governing permissions and
     limitations under the License.
 
-## Disclaimer
+## Aviso legal
 
-This project does not have any affiliation with the content providers available.
+Este proyecto no tiene ninguna relación con los proveedores de contenido. Las extensiones solo conectan
+la app con sitios públicos de terceros; aquí no se aloja ni se retransmite ningún video.
 
-This project is not affiliated with Anikku/Animiru. Don't ask for help about these extensions at the
-official support means of Anikku/Animiru. All credits to the codebase goes to the original contributors.
-
-The developer of this application does not have any affiliation with the content providers available.
+Este proyecto no está afiliado a Aniyomi, Anikku ni Animiru: no pidas ayuda sobre estas extensiones en
+sus canales oficiales. Todo el crédito del código base es de sus autores originales.
