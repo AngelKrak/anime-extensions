@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.network.GET
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
@@ -18,7 +19,9 @@ import keiyoushi.utils.parseAs
 import okhttp3.CacheControl
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import java.io.IOException
 
 @Source
@@ -33,7 +36,23 @@ abstract class DramaDunyam : AniSource() {
 
     private fun api(path: String) = "$siteRoot/api/$path".toHttpUrl().newBuilder().addQueryParameter("lang", "es")
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3).addInterceptor(::renewViewingTicket)
+
+    // Most of the API answers 412 without the viewing ticket cookie, which the site's own scripts
+    // obtain from /api/config and renew the same way once it expires.
+    private fun renewViewingTicket(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code != 412) return response
+        response.close()
+        chain.proceed(GET(api("config").build(), headers)).close()
+        val retried = chain.proceed(request)
+        if (retried.code == 412) {
+            retried.close()
+            throw IOException("Abre Drama Dunyam en WebView para verificar el navegador y vuelve a intentarlo")
+        }
+        return retried
+    }
 
     override suspend fun getPopularAnime(page: Int): AnimesPage = seriesPage(api("series").addQueryParameter("type", "populer"), page)
 
@@ -107,17 +126,7 @@ abstract class DramaDunyam : AniSource() {
         val seriesUrl = episode.url.substringBefore("/episodio-")
         val number = episode.url.substringAfterLast("-")
         val seriesId = seriesDetails(seriesUrl).id
-        val response = client.get("$siteRoot/play/$seriesId/$number", playHeaders, CacheControl.FORCE_NETWORK, ensureSuccess = false)
-        // The player needs a Cloudflare Turnstile ticket, which only a real browser session obtains.
-        if (response.code == 412) {
-            response.close()
-            throw IOException("Abre el episodio en WebView para verificar el navegador y vuelve a intentarlo")
-        }
-        if (!response.isSuccessful) {
-            response.close()
-            throw IOException("HTTP ${response.code}")
-        }
-        val playback = response.parseAs<PlaybackDto>()
+        val playback = client.get("$siteRoot/play/$seriesId/$number", playHeaders(episode), CacheControl.FORCE_NETWORK).parseAs<PlaybackDto>()
         val streamUrl = playback.url ?: return emptyList()
         val video = Video(
             videoUrl = streamUrl,
@@ -128,8 +137,10 @@ abstract class DramaDunyam : AniSource() {
         return listOf(Hoster(hosterUrl = streamUrl, hosterName = "Drama Dunyam", videoList = listOf(video)))
     }
 
-    private val playHeaders get() = headers.newBuilder()
-        .set("Referer", "$siteRoot/")
+    // The player endpoint only answers same-origin requests made from the episode page.
+    private fun playHeaders(episode: SEpisode) = headers.newBuilder()
+        .set("Referer", baseUrl + episode.url)
+        .set("Sec-Fetch-Site", "same-origin")
         .set("X-DD-Native-MP4", "1")
         .build()
 
