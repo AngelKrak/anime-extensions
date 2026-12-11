@@ -43,9 +43,10 @@ abstract class AnimeDBS :
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
 
-    override suspend fun getPopularAnime(page: Int): AnimesPage = directory("$baseUrl/anime?order=popular&page=$page")
+    // The site dropped its popularity order; recently updated series are the closest to it.
+    override suspend fun getPopularAnime(page: Int): AnimesPage = directory("$baseUrl/anime?order=update&page=$page")
 
-    override suspend fun getLatestUpdates(page: Int): AnimesPage = directory("$baseUrl/anime?order=update&page=$page")
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = directory("$baseUrl/anime?order=latest&page=$page")
 
     override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
         val url = "$baseUrl/anime".toHttpUrl().newBuilder()

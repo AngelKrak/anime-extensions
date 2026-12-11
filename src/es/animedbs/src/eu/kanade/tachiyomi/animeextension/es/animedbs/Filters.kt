@@ -367,7 +367,6 @@ private val AUDIOS = arrayOf(
 )
 
 private val ORDERS = arrayOf(
-    "Populares" to "popular",
     "Última Actualización" to "update",
     "Más Recientes" to "latest",
     "A-Z" to "title",
