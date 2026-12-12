@@ -91,21 +91,29 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                         }
                     }
 
-                val masterUrl = scriptBody?.let {
-                    M3U8_REGEX.find(it)?.value
-                }
+                val masterUrls = scriptBody?.let { script ->
+                    playerSources(script, doc.location().ifEmpty { fullUrl })
+                        .ifEmpty { M3U8_REGEX.findAll(script).map { it.value }.distinct().toList() }
+                }.orEmpty()
 
-                if (masterUrl != null) {
-                    val subtitleList = extractSubtitles(scriptBody)
+                if (masterUrls.isNotEmpty()) {
+                    val subtitleList = playlistUtils.fixSubtitles(extractSubtitles(scriptBody!!))
 
-                    return playlistUtils.extractFromHls(
-                        playlistUrl = masterUrl,
-                        referer = masterUrl.toHttpUrlOrNull()
-                            ?.let { "${it.scheme}://${it.host}/" }
-                            ?: "https://${url.toHttpUrl().host}/",
-                        videoNameGen = videoNameGen,
-                        subtitleList = playlistUtils.fixSubtitles(subtitleList),
-                    )
+                    // The player lists the same stream on several CDNs and switches when one stops answering.
+                    for (masterUrl in masterUrls) {
+                        val videos = runCatching {
+                            playlistUtils.extractFromHls(
+                                playlistUrl = masterUrl,
+                                referer = masterUrl.toHttpUrlOrNull()
+                                    ?.let { "${it.scheme}://${it.host}/" }
+                                    ?: "https://${url.toHttpUrl().host}/",
+                                videoNameGen = videoNameGen,
+                                subtitleList = subtitleList,
+                            )
+                        }.getOrDefault(emptyList())
+                        if (videos.isNotEmpty()) return videos
+                    }
+                    return emptyList()
                 }
             } catch (_: Exception) {
                 if (isAbsoluteId) return emptyList()
@@ -113,6 +121,15 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
         }
 
         return emptyList()
+    }
+
+    // The player keeps its playlists under "hls4", "hls3" and "hls2", some relative or not ending in
+    // .m3u8, and plays the first one in that order.
+    private fun playerSources(script: String, pageUrl: String): List<String> {
+        val sources = HLS_SOURCE_REGEX.findAll(script).associate { it.groupValues[1] to it.groupValues[2] }
+        return sources.keys.sortedDescending()
+            .mapNotNull { key -> UrlUtils.fixUrl(sources.getValue(key), pageUrl) }
+            .distinct()
     }
 
     private fun extractServerList(regex: Regex, script: String): List<String> = regex.find(script)?.groupValues?.get(1)
@@ -159,6 +176,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
     private data class TrackDto(val file: String, val kind: String, val label: String? = null)
 
     companion object {
+        private val HLS_SOURCE_REGEX by lazy { Regex(""""(hls\d)"\s*:\s*"([^"]+)"""") }
         private val M3U8_REGEX by lazy { Regex("""https[^"]*m3u8[^"]*""") }
         private val FIX_TRACKS_REGEX by lazy { Regex("""(?<!")(file|kind|label)(?!")""") }
         private val DOMAINS = listOf(
