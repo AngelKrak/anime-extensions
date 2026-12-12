@@ -16,11 +16,13 @@ import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.get
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.firstInstanceOrNull
+import keiyoushi.utils.useAsJsoup
+import okhttp3.CacheControl
 import okhttp3.Request
-import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -39,6 +41,8 @@ abstract class Startflix : DooPlay() {
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val byseExtractor by lazy { ByseExtractor(client, headers) }
     private val webPlayerExtractor by lazy { WebPlayerExtractor(client, headers) }
+
+    private val panelHeaders get() = headers.newBuilder().set("Referer", "$baseUrl/").build()
 
     // ============================== Listings ==============================
 
@@ -72,10 +76,7 @@ abstract class Startflix : DooPlay() {
 
     // ============================== Popular ===============================
 
-    override fun popularAnimeRequest(page: Int): Request = GET(
-        if (page == 1) "$baseUrl/generos/animacao/" else "$baseUrl/generos/animacao/page/$page/",
-        headers,
-    )
+    override fun popularAnimeUrl(page: Int) = if (page == 1) "$baseUrl/generos/animacao/" else "$baseUrl/generos/animacao/page/$page/"
 
     override fun popularAnimeSelector(): String = "#archive-content article.item, div.items article.item"
 
@@ -85,10 +86,7 @@ abstract class Startflix : DooPlay() {
 
     // =============================== Latest ===============================
 
-    override fun latestUpdatesRequest(page: Int): Request = GET(
-        if (page == 1) "$baseUrl/series/" else "$baseUrl/series/page/$page/",
-        headers,
-    )
+    override fun latestUpdatesUrl(page: Int) = if (page == 1) "$baseUrl/series/" else "$baseUrl/series/page/$page/"
 
     override fun latestUpdatesSelector(): String = popularAnimeSelector()
 
@@ -98,15 +96,10 @@ abstract class Startflix : DooPlay() {
 
     // =============================== Search ===============================
 
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
+    override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
         if (query.isNotBlank()) {
             val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-            val searchUrl = if (page == 1) {
-                "$baseUrl/?s=$encodedQuery"
-            } else {
-                "$baseUrl/page/$page/?s=$encodedQuery"
-            }
-            return GET(searchUrl, headers)
+            return if (page == 1) "$baseUrl/?s=$encodedQuery" else "$baseUrl/page/$page/?s=$encodedQuery"
         }
 
         val categoryFilter = filters.firstInstanceOrNull<CategoryFilter>()
@@ -118,8 +111,7 @@ abstract class Startflix : DooPlay() {
             else -> "generos/animacao"
         }
 
-        val url = if (page == 1) "$baseUrl/$filterPath/" else "$baseUrl/$filterPath/page/$page/"
-        return GET(url, headers)
+        return if (page == 1) "$baseUrl/$filterPath/" else "$baseUrl/$filterPath/page/$page/"
     }
 
     override fun searchAnimeSelector(): String = "div.search-page article, #archive-content article.item, div.items article.item"
@@ -131,7 +123,7 @@ abstract class Startflix : DooPlay() {
     // =========================== Anime Details ============================
 
     override fun animeDetailsParse(document: Document): SAnime = SAnime.create().apply {
-        val doc = getRealAnimeDoc(document)
+        val doc = document
         val sheader = doc.selectFirst("div.sheader")
         val titleElement = sheader?.selectFirst("div.data h1") ?: doc.selectFirst("h1")
         title = titleElement?.text()?.trim().orEmpty()
@@ -180,11 +172,24 @@ abstract class Startflix : DooPlay() {
 
     // ============================== Episodes ==============================
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
-        val document = response.asJsoup()
-        val pageUrl = response.request.url.toString()
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate {
+        if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
 
-        // 1. Movie handling
+        val document = getRealAnimeDoc(client.get(getAnimeUrl(anime), CacheControl.FORCE_NETWORK).useAsJsoup())
+
+        return SAnimeUpdate(
+            anime = if (fetchDetails) animeDetailsParse(document).apply { url = anime.url } else anime,
+            episodes = if (fetchEpisodes) fetchEpisodeList(document) else episodes,
+        )
+    }
+
+    private suspend fun fetchEpisodeList(document: Document): List<SEpisode> {
+        val pageUrl = document.location()
         if (pageUrl.contains("/filmes/")) {
             return listOf(
                 SEpisode.create().apply {
@@ -195,90 +200,63 @@ abstract class Startflix : DooPlay() {
             )
         }
 
-        // 2. Native DooPlay seasons fallback if present
-        val nativeSeasons = document.select(seasonListSelector)
-        if (nativeSeasons.isNotEmpty()) {
-            return super.episodeListParse(response)
+        if (document.select(seasonListSelector).isNotEmpty()) {
+            return episodeListParse(document)
         }
 
-        // 3. Series handling via painel-aso embed
+        // Series without native seasons list their episodes in the painel-aso embed.
         val iframeUrl = document.selectFirst("iframe[src*='painel-aso'], iframe[src*='embed'], div#info iframe, p iframe")
             ?.attr("abs:src")
             ?.takeIf { it.isNotBlank() }
             ?: return emptyList()
 
-        val panelHeaders = headers.newBuilder().set("Referer", "$baseUrl/").build()
-        val panelHtml = client.newCall(GET(iframeUrl, panelHeaders)).execute().use { it.body.string() }
-        val panelDoc = Jsoup.parse(panelHtml, iframeUrl)
+        val panelDoc = client.get(iframeUrl, panelHeaders).useAsJsoup()
+        return panelEpisodeList(panelDoc)
+    }
 
-        val seasonMap = mutableMapOf<String, String>()
-        panelDoc.select("ul.header-navigation li[data-season-id]").forEach { li ->
-            val seasonId = li.attr("data-season-id")
-            val seasonNum = li.attr("data-season-number").ifEmpty {
+    private fun panelEpisodeList(panelDoc: Document): List<SEpisode> {
+        val seasonNumbers = panelDoc.select("ul.header-navigation li[data-season-id]").associate { li ->
+            val seasonNumber = li.attr("data-season-number").ifEmpty {
                 NUMBER_REGEX.find(li.text())?.groupValues?.get(1) ?: "1"
             }
-            seasonMap[seasonId] = seasonNum
+            li.attr("data-season-id") to seasonNumber
         }
 
-        val episodes = mutableListOf<SEpisode>()
         val cards = panelDoc.select("div.cards div.card")
-
-        if (cards.isNotEmpty()) {
-            for (card in cards) {
-                val audioType = card.selectFirst("h2.card-title")?.text()?.trim().orEmpty()
-                val audioLabel = when {
-                    audioType.contains("Dublado", ignoreCase = true) -> "Dublado"
-                    audioType.contains("Legendado", ignoreCase = true) -> "Legendado"
-                    else -> audioType
-                }
-
-                val epElements = card.select("li[data-episode-id]")
-                for (epEl in epElements) {
-                    val episodeId = epEl.attr("data-episode-id")
-                    if (episodeId.isBlank()) continue
-                    val seasonId = epEl.attr("data-season-id")
-                    val seasonNum = seasonMap[seasonId] ?: "1"
-                    val epText = epEl.selectFirst("a")?.text()?.trim().orEmpty()
-                    val epNum = NUMBER_REGEX.find(epText)?.groupValues?.get(1)?.toFloatOrNull() ?: 1F
-                    val epTitle = epText.ifEmpty { "Episódio ${epNum.toInt()}" }
-
-                    val nameParts = buildList {
-                        add("Temp. $seasonNum")
-                        add(epTitle)
-                        if (audioLabel.isNotBlank()) add("($audioLabel)")
-                    }
-
-                    episodes.add(
-                        SEpisode.create().apply {
-                            name = nameParts.joinToString(" - ")
-                            episode_number = epNum
-                            url = "https://www.painel-aso.sbs/episodio/$episodeId"
-                        },
-                    )
-                }
-            }
+        val episodes = if (cards.isEmpty()) {
+            panelDoc.select("li[data-episode-id]").mapNotNull { panelEpisode(it, seasonNumbers, audioLabel = "") }
         } else {
-            val epElements = panelDoc.select("li[data-episode-id]")
-            for (epEl in epElements) {
-                val episodeId = epEl.attr("data-episode-id")
-                if (episodeId.isBlank()) continue
-                val seasonId = epEl.attr("data-season-id")
-                val seasonNum = seasonMap[seasonId] ?: "1"
-                val epText = epEl.selectFirst("a")?.text()?.trim().orEmpty()
-                val epNum = NUMBER_REGEX.find(epText)?.groupValues?.get(1)?.toFloatOrNull() ?: 1F
-                val epTitle = epText.ifEmpty { "Episódio ${epNum.toInt()}" }
-
-                episodes.add(
-                    SEpisode.create().apply {
-                        name = "Temp. $seasonNum - $epTitle"
-                        episode_number = epNum
-                        url = "https://www.painel-aso.sbs/episodio/$episodeId"
-                    },
-                )
+            cards.flatMap { card ->
+                val audioLabel = audioLabel(card.selectFirst("h2.card-title")?.text().orEmpty())
+                card.select("li[data-episode-id]").mapNotNull { panelEpisode(it, seasonNumbers, audioLabel) }
             }
         }
 
         return episodes.distinctBy { it.url }.reversed()
+    }
+
+    private fun audioLabel(cardTitle: String) = when {
+        cardTitle.contains("Dublado", ignoreCase = true) -> "Dublado"
+        cardTitle.contains("Legendado", ignoreCase = true) -> "Legendado"
+        else -> cardTitle
+    }
+
+    private fun panelEpisode(element: Element, seasonNumbers: Map<String, String>, audioLabel: String): SEpisode? {
+        val episodeId = element.attr("data-episode-id").ifBlank { return null }
+        val seasonNumber = seasonNumbers[element.attr("data-season-id")] ?: "1"
+        val episodeText = element.selectFirst("a")?.text().orEmpty()
+        val episodeNumber = NUMBER_REGEX.find(episodeText)?.groupValues?.get(1)?.toFloatOrNull() ?: 1F
+        val episodeTitle = episodeText.ifEmpty { "Episódio ${episodeNumber.toInt()}" }
+
+        return SEpisode.create().apply {
+            name = buildList {
+                add("Temp. $seasonNumber")
+                add(episodeTitle)
+                if (audioLabel.isNotBlank()) add("($audioLabel)")
+            }.joinToString(" - ")
+            episode_number = episodeNumber
+            url = "$PANEL_URL/episodio/$episodeId"
+        }
     }
 
     // ============================ Video Links =============================
@@ -287,28 +265,27 @@ abstract class Startflix : DooPlay() {
         val fullUrl = if (episode.url.startsWith("http")) {
             episode.url
         } else if (episode.url.startsWith("/episodio/") || episode.url.startsWith("/filme/")) {
-            "https://www.painel-aso.sbs" + episode.url
+            PANEL_URL + episode.url
         } else {
             baseUrl + episode.url
         }
-        return GET(fullUrl, headers.newBuilder().set("Referer", "$baseUrl/").build())
+        return GET(fullUrl, panelHeaders)
     }
 
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val request = episodePanelRequest(episode)
         val response = client.newCall(request).awaitSuccess()
         val requestUrl = response.request.url.toString()
         val panelDoc: Document = if (requestUrl.contains("startflix.biz")) {
-            val startflixDoc = response.use { it.asJsoup() }
+            val startflixDoc = response.useAsJsoup()
             val iframeUrl = startflixDoc.selectFirst("iframe[src*='painel-aso'], iframe[src*='filme'], iframe[src*='embed'], div#info iframe, p iframe")
                 ?.attr("abs:src")
                 ?: return emptyList()
 
-            val panelHeaders = headers.newBuilder().set("Referer", "$baseUrl/").build()
             val html = client.newCall(GET(iframeUrl, panelHeaders)).awaitSuccess().use { it.body.string() }
             Jsoup.parse(html, iframeUrl)
         } else {
-            response.use { it.asJsoup() }
+            response.useAsJsoup()
         }
 
         val buttons = panelDoc.select("#players button[data-source], button[data-show-player=true][data-source], button[data-source]")
@@ -356,7 +333,7 @@ abstract class Startflix : DooPlay() {
         return videos.distinctBy { it.videoUrl }.sortVideos().toHosterList()
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty().sortVideos()
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty().sortVideos()
 
     private suspend fun extractVideosFromPlayer(sourceUrl: String, label: String): List<Video> = runCatching {
         when {
@@ -401,7 +378,7 @@ abstract class Startflix : DooPlay() {
                 runCatching {
                     playlistUtils.extractFromHls(
                         sourceUrl,
-                        referer = "https://www.painel-aso.sbs/",
+                        referer = "$PANEL_URL/",
                         videoNameGen = { "$label - $it" },
                     )
                 }.getOrElse { emptyList() }
@@ -499,6 +476,7 @@ abstract class Startflix : DooPlay() {
         .trim()
 
     companion object {
+        private const val PANEL_URL = "https://www.painel-aso.sbs"
         private val NUMBER_REGEX = Regex("(\\d+)")
         private val YEAR_REGEX = Regex("(\\d{4})")
         private val WHITESPACE_REGEX = Regex("\\s+")
