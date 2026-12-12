@@ -5,8 +5,9 @@ import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.util.asJsoup
+import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -25,11 +26,19 @@ class SavefileExtractor(
             .set("Origin", "https://${httpUrl.host}")
             .build()
 
-        val doc = client.newCall(GET(url, videoHeaders)).execute().asJsoup()
-        val js = doc.selectFirst("script:containsData(m3u8)")!!.data()
-        val masterUrl = js.takeIf(String::isNotBlank)
-            ?.substringAfter("{file:\"", "")
-            ?.substringBefore("\"}", "")
+        // The embed page sits behind a Cloudflare check and only holds a form; posting that form
+        // returns the player script without the check.
+        val fileCode = httpUrl.pathSegments.last { it.isNotEmpty() }.removeSuffix("_n")
+        val form = FormBody.Builder()
+            .add("op", "embed")
+            .add("file_code", fileCode)
+            .add("auto", "1")
+            .add("referer", "")
+            .build()
+        val doc = client.newCall(POST("https://${httpUrl.host}/dl", videoHeaders, form)).execute().asJsoup()
+        val masterUrl = doc.selectFirst("script:containsData(m3u8)")?.data()
+            ?.substringAfter("sources: [{file:\"", "")
+            ?.substringBefore("\"", "")
             ?.takeIf(String::isNotBlank)
             ?: return emptyList()
 
