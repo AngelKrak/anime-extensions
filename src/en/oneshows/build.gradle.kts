@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Oneshows"
     className = "Oneshows"
-    versionCode = 19
+    versionCode = 20
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

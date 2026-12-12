@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Movies2Watch"
     className = "Movies2watch"
-    versionCode = 16
+    versionCode = 17
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

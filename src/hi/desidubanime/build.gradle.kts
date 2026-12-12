@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "DesiDubAnime"
     className = "Desidubanime"
-    versionCode = 19
+    versionCode = 20
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

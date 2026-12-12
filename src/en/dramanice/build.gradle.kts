@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Dramanice"
     className = "Dramanice"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
