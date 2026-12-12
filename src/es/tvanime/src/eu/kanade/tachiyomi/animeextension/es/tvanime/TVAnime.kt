@@ -4,7 +4,6 @@ import androidx.preference.PreferenceScreen
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
-import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -22,9 +21,7 @@ import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parallelMap
-import keiyoushi.utils.parseAs
 import keiyoushi.utils.useAsJsoup
-import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -185,7 +182,7 @@ abstract class TVAnime :
             Server.BYSE -> filemoonExtractor.videosFromUrl(url, "${prefix}Byse:", headers)
             Server.VOE -> voeExtractor.videosFromUrl(url, prefix)
             Server.MP4UPLOAD -> mp4uploadExtractor.videosFromUrl(url, headers, prefix)
-            Server.UPNSHARE -> upnShareVideos(url, prefix)
+            Server.UPNSHARE -> unsExtractor.videosFromUrl(url, prefix)
         }
     }
 
@@ -197,29 +194,11 @@ abstract class TVAnime :
         .set("Sec-Fetch-Dest", "empty")
         .build()
 
-    // UPNShare only hands out the address of its real player, which builds the stream in JavaScript.
-    private suspend fun upnShareVideos(url: String, prefix: String): List<Video> {
-        val shareUrl = url.toHttpUrl()
-        val resolveUrl = "https://${shareUrl.host}/api/public/resolve".toHttpUrl().newBuilder()
-            .addQueryParameter("file1", shareUrl.fragment.orEmpty())
-            .addQueryParameter("host", shareUrl.host)
-            .build()
-        val resolveHeaders = headers.newBuilder()
-            .set("Referer", "https://${shareUrl.host}/")
-            .set("X-Forwarded-Host", shareUrl.host)
-            .build()
-        val playerUrl = client.get(resolveUrl, resolveHeaders).parseAs<UpnShareResolution>().url ?: return emptyList()
-        return universalExtractor.videosFromUrl(playerUrl, headers, prefix = "${prefix}UPNShare ")
-    }
-
-    @Serializable
-    private class UpnShareResolution(val url: String? = null)
-
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val mp4uploadExtractor by lazy { Mp4uploadExtractor(client) }
-    private val universalExtractor by lazy { UniversalExtractor(client) }
+    private val unsExtractor by lazy { UnsExtractor(client, headers) }
 
     // Byse rotates its domains (byselapuix.com, ...), so it is matched by name instead of by host.
     private enum class Server(val label: String, private val hosts: List<String>, private val hostPrefix: String? = null) {

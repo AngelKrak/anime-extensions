@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "TVAnime"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
@@ -21,6 +21,6 @@ dependencies {
     implementation(project(":lib:i18n"))
     implementation(project(":lib:megaextractor"))
     implementation(project(":lib:mp4uploadextractor"))
-    implementation(project(":lib:universalextractor"))
+    implementation(project(":lib:playlistutils"))
     implementation(project(":lib:voeextractor"))
 }
