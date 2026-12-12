@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.network.get
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.useAsJsoup
@@ -20,18 +21,18 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 @Source
 abstract class AnimePlay : DooPlay() {
     // ============================== Popular ===============================
-    override fun popularAnimeRequest(page: Int) = GET("$baseUrl/anime", headers)
+    override fun popularAnimeUrl(page: Int) = "$baseUrl/anime"
 
     // =============================== Latest ===============================
     override fun latestUpdatesNextPageSelector() = "div.pagination > a.arrow_pag > i.fa-caret-right"
@@ -49,7 +50,7 @@ abstract class AnimePlay : DooPlay() {
     }
 
     // =============================== Search ===============================
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
+    override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
         val filterList = if (filters.isEmpty()) getFilterList() else filters
 
         val orderByFilter = filterList.find { it is OrderByFilter } as? OrderByFilter
@@ -74,7 +75,7 @@ abstract class AnimePlay : DooPlay() {
             if (orderFilter != null) addQueryParameter("order", orderFilter.selected)
         }.build()
 
-        return GET(url.toString(), headers)
+        return url.toString()
     }
 
     // =========================== Anime Details ============================
@@ -91,10 +92,9 @@ abstract class AnimePlay : DooPlay() {
         ?: ""
 
     override fun animeDetailsParse(document: Document): SAnime {
-        val doc = getRealAnimeDoc(document)
-        val sheader = doc.selectFirst("div.sheader")!!
+        val sheader = document.selectFirst("div.sheader")!!
         return SAnime.create().apply {
-            setUrlWithoutDomain(doc.location())
+            setUrlWithoutDomain(document.location())
             sheader.selectFirst("div.poster > img")!!.let {
                 thumbnail_url = it.getImageUrl()
                 title = it.attr("alt").ifEmpty {
@@ -106,11 +106,10 @@ abstract class AnimePlay : DooPlay() {
                 .eachText()
                 .joinToString()
 
-            // description = doc.getDescription()
-            doc.selectFirst("div#info")?.let { info ->
+            document.selectFirst("div#info")?.let { info ->
                 description = buildString {
-                    append(doc.getDescription())
-                    append(doc.getAlternativeTitle())
+                    append(document.getDescription())
+                    append(document.getAlternativeTitle())
                     additionalInfoItems.forEach {
                         info.getInfo(it)?.let(::append)
                     }
@@ -132,11 +131,9 @@ abstract class AnimePlay : DooPlay() {
     }
 
     // ============================ Video Links =============================
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
-        val episodeUrl = "$baseUrl${episode.url}"
-        val document = client.newCall(GET(episodeUrl, headers))
-            .awaitSuccess()
-            .useAsJsoup()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val episodeUrl = getEpisodeUrl(episode)
+        val document = client.get(episodeUrl, CacheControl.FORCE_NETWORK).useAsJsoup()
         val players = document.select("ul#playeroptionsul li")
         return players.mapNotNull { player ->
             val title = player.selectFirst("span.title")?.text()?.trim().orEmpty()
@@ -161,7 +158,7 @@ abstract class AnimePlay : DooPlay() {
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val payload = hoster.internalData.parseAs<PlayerHosterPayload>()
         return getPlayerVideos(payload, hoster.hosterUrl).sortVideos()
     }
@@ -260,7 +257,7 @@ abstract class AnimePlay : DooPlay() {
     private var hasFetchedGenresArray = false
 
     override val genreFilterHeader = "Apenas um tipo de filtro por vez"
-    override fun genresListRequest() = GET("$baseUrl/wp-json/wp/v2/genres?per_page=100&_fields[]=name&_fields[]=link")
+    override fun genresListUrl() = "$baseUrl/wp-json/wp/v2/genres?per_page=100&_fields[]=name&_fields[]=link"
 
     override fun getFilterList(): AnimeFilterList = if (hasFetchedGenresArray) {
         AnimeFilterList(
@@ -277,22 +274,13 @@ abstract class AnimePlay : DooPlay() {
         AnimeFilterList()
     }
 
-    @Synchronized
-    override fun fetchGenresList() {
-        if (hasFetchedGenresArray || !fetchGenres) return
-
-        runCatching {
-            client.newCall(genresListRequest())
-                .execute()
-                .parseAs<List<GenreDto>>()
-                .let(::genresListParse)
-                .let { items ->
-                    if (items.isNotEmpty()) {
-                        genresArray = items
-                        hasFetchedGenresArray = true
-                    }
-                }
-        }.onFailure { it.printStackTrace() }
+    override suspend fun fetchGenresList() {
+        if (hasFetchedGenresArray) return
+        val items = client.get(genresListUrl()).parseAs<List<GenreDto>>().let(::genresListParse)
+        if (items.isNotEmpty()) {
+            genresArray = items
+            hasFetchedGenresArray = true
+        }
     }
 
     fun genresListParse(genres: List<GenreDto>): Array<Pair<String, String>> {

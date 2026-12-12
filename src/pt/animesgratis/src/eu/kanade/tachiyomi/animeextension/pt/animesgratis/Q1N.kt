@@ -18,16 +18,15 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.network.get
 import keiyoushi.utils.parallelCatchingFlatMapBlocking
 import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
@@ -45,7 +44,7 @@ abstract class Q1N : DooPlay() {
 
     // ============================== Popular ===============================
     override fun popularAnimeSelector() = "div.items.featured article div.poster"
-    override fun popularAnimeRequest(page: Int) = GET("$baseUrl/animes/", headers)
+    override fun popularAnimeUrl(page: Int) = "$baseUrl/animes/"
 
     // =============================== Latest ===============================
     override val latestUpdatesPath = "episodio"
@@ -54,8 +53,7 @@ abstract class Q1N : DooPlay() {
     override fun searchAnimeSelector() = "div.result-item article div.thumbnail > a"
     override fun searchAnimeFromElement(element: Element) = popularAnimeFromElement(element)
 
-    override fun latestUpdatesParse(response: Response): AnimesPage {
-        val document = response.useAsJsoup()
+    override fun latestUpdatesParse(document: Document): AnimesPage {
         val items = document.select(latestUpdatesSelector())
         val animes = items.parallelCatchingFlatMapBlocking { element ->
             runCatching { listOf(latestAnimeFromElement(element)) }.getOrDefault(emptyList())
@@ -66,7 +64,7 @@ abstract class Q1N : DooPlay() {
         )
     }
 
-    private fun latestAnimeFromElement(element: Element): SAnime {
+    private suspend fun latestAnimeFromElement(element: Element): SAnime {
         val episodeUrl = element.selectFirst("div.data a[href]")?.attr("href")
             ?: element.selectFirst("a[href]")?.attr("href")
             ?: return popularAnimeFromElement(element)
@@ -80,12 +78,10 @@ abstract class Q1N : DooPlay() {
 
         latestAnimeCache[animeUrl]?.let { return it }
         val anime = runCatching {
-            client.newCall(GET(animeUrl, headers)).execute().use { animeDetailsParse(it.useAsJsoup()) }
+            animeDetailsParse(client.get(animeUrl).useAsJsoup())
         }.getOrElse {
             runCatching {
-                client.newCall(GET(episodeUrl, headers)).execute().use {
-                    animeDetailsParse(getRealAnimeDoc(it.useAsJsoup()))
-                }
+                animeDetailsParse(getRealAnimeDoc(client.get(episodeUrl).useAsJsoup()))
             }.getOrElse { return popularAnimeFromElement(element) }
         }
         latestAnimeCache.putIfAbsent(animeUrl, anime)
@@ -96,10 +92,9 @@ abstract class Q1N : DooPlay() {
     override val additionalInfoSelector = "div.wp-content"
 
     override fun animeDetailsParse(document: Document): SAnime {
-        val doc = getRealAnimeDoc(document)
-        val sheader = doc.selectFirst("div.sheader")!!
+        val sheader = document.selectFirst("div.sheader")!!
         return SAnime.create().apply {
-            setUrlWithoutDomain(doc.location())
+            setUrlWithoutDomain(document.location())
             sheader.selectFirst("div.poster img")!!.let {
                 thumbnail_url = it.getImageUrl()
                 title = it.attr("alt").ifEmpty {
@@ -111,9 +106,9 @@ abstract class Q1N : DooPlay() {
                 .eachText()
                 .joinToString()
 
-            doc.selectFirst("div#info")?.let { info ->
+            document.selectFirst("div#info")?.let { info ->
                 description = buildString {
-                    append(doc.getDescription())
+                    append(document.getDescription())
                     additionalInfoItems.forEach {
                         info.getInfo(it)?.let(::append)
                     }
@@ -136,7 +131,7 @@ abstract class Q1N : DooPlay() {
         }
     }
 
-    override fun episodeFromElement(element: Element) = SEpisode.create().apply {
+    private fun episodeFromElement(element: Element) = SEpisode.create().apply {
         val href = element.selectFirst("a[href]")!!
         setUrlWithoutDomain(href.attr("href"))
         val episodeName = href.ownText().trim()
@@ -155,16 +150,14 @@ abstract class Q1N : DooPlay() {
     }
 
     // ============================ Video Links =============================
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
-        val document = client.newCall(GET(baseUrl + episode.url, headers))
-            .awaitSuccess()
-            .useAsJsoup()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
         val players = document.select("ul#playeroptionsul li")
-            .filterNot { getPlayerUrl(it)?.contains("/off/", ignoreCase = true) == true }
-            .distinctBy { getPlayerUrl(it) ?: "player:${it.attr("data-nume")}" }
+            .filterNot { iframePlayerUrl(it)?.contains("/off/", ignoreCase = true) == true }
+            .distinctBy { iframePlayerUrl(it) ?: "player:${it.attr("data-nume")}" }
         return players.mapNotNull { player ->
             val name = player.selectFirst("span.title")?.text()?.trim().orEmpty()
-            val url = getPlayerUrl(player) ?: return@mapNotNull null
+            val url = iframePlayerUrl(player) ?: return@mapNotNull null
             Hoster(
                 hosterUrl = url,
                 hosterName = name.ifBlank { "Player" },
@@ -173,7 +166,7 @@ abstract class Q1N : DooPlay() {
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> = getPlayerVideos(hoster.hosterUrl, hoster.internalData.ifBlank { hoster.hosterName })
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = getPlayerVideos(hoster.hosterUrl, hoster.internalData.ifBlank { hoster.hosterName })
         .let(m3u8Integration::processVideoList)
         .sortVideos()
 
@@ -226,7 +219,7 @@ abstract class Q1N : DooPlay() {
         return videos
     }
 
-    private fun getPlayerUrl(player: Element): String? {
+    private fun iframePlayerUrl(player: Element): String? {
         val playerId = player.attr("data-nume")
         val iframe = player.root().selectFirst("div#source-player-$playerId iframe") ?: return null
         val sourceUrl = iframe.tryGetAttr("data-litespeed-src", "src")?.takeIf(String::isNotBlank) ?: return null
@@ -249,7 +242,7 @@ abstract class Q1N : DooPlay() {
     }.getOrNull()
 
     // ============================== Filters ===============================
-    override fun genresListRequest() = popularAnimeRequest(0)
+    override fun genresListUrl() = popularAnimeUrl(1)
     override fun genresListSelector() = "div.filter > div.select:first-child option:not([disabled])"
 
     override fun genresListParse(document: Document): Array<Pair<String, String>> {
@@ -267,13 +260,11 @@ abstract class Q1N : DooPlay() {
     }
 
     // ============================= Utilities ==============================
-    override fun getRealAnimeDoc(document: Document): Document {
+    override suspend fun getRealAnimeDoc(document: Document): Document {
         if (!document.location().contains("/episodio/")) return document
 
-        return document.selectFirst("div.pag_episodes div.item > a:has(i.fa-th)")?.let {
-            client.newCall(GET(it.attr("href"), headers)).execute()
-                .use { response -> response.useAsJsoup() }
-        } ?: document
+        val animeLink = document.selectFirst("div.pag_episodes div.item > a:has(i.fa-th)") ?: return document
+        return client.get(animeLink.attr("href"), CacheControl.FORCE_NETWORK).useAsJsoup()
     }
 
     @Suppress("SameParameterValue")

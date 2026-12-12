@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Aniture PT"
-    versionCode = -2
+    versionCode = -1
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "dooplay"

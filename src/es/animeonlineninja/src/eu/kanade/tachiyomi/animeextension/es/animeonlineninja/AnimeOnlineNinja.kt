@@ -27,6 +27,9 @@ import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.network.get
+import keiyoushi.source.model.SAnimeSeasonUpdate
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.parallelCatchingFlatMap
@@ -35,11 +38,10 @@ import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Request
-import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
@@ -57,7 +59,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
         )
     }
 
-    override fun popularAnimeRequest(page: Int) = GET("$baseUrl/tendencias/page/$page/", headers)
+    override fun popularAnimeUrl(page: Int) = "$baseUrl/tendencias/page/$page/"
 
     override fun popularAnimeSelector() = latestUpdatesSelector()
 
@@ -68,17 +70,16 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     override fun latestUpdatesNextPageSelector() = "div.pagination > *:last-child:not(span):not(.current)"
 
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
+    override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
         if (query.isNotBlank()) {
-            val url = "$baseUrl/page/$page/".toHttpUrl().newBuilder().addQueryParameter("s", query.trim()).build()
-            return GET(url, headers)
+            return "$baseUrl/page/$page/".toHttpUrl().newBuilder().addQueryParameter("s", query.trim()).build().toString()
         }
         val path = listOf(
             filters.firstInstance<YearFilter>().path,
             filters.firstInstance<GenreFilter>().path,
             filters.firstInstance<SectionFilter>().path,
         ).first { it.isNotEmpty() }
-        return GET("$baseUrl/$path/page/$page/", headers)
+        return "$baseUrl/$path/page/$page/"
     }
 
     override val fetchGenres = false
@@ -100,12 +101,24 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     // Series pages group their episodes by season, which the app shows as separate entries; films stay single-episode.
     private fun SAnime.withFetchType() = apply {
-        fetch_type = if (url.startsWith("/$SERIES_PATH/")) FetchType.Seasons else FetchType.Episodes
+        val isSeries = url.startsWith("/$SERIES_PATH/") && "#$SEASON_FRAGMENT" !in url
+        fetch_type = if (isSeries) FetchType.Seasons else FetchType.Episodes
     }
 
-    override suspend fun getSeasonList(anime: SAnime): List<SAnime> {
-        val document = client.newCall(GET(baseUrl + anime.url, headers)).awaitSuccess().useAsJsoup()
-        return document.select(seasonListSelector).mapNotNull { season ->
+    override suspend fun fetchAnimeSeasonUpdate(
+        anime: SAnime,
+        seasons: List<SAnime>,
+        fetchDetails: Boolean,
+        fetchSeasons: Boolean,
+    ): SAnimeSeasonUpdate {
+        if (!fetchDetails && !fetchSeasons) return SAnimeSeasonUpdate(anime, seasons)
+        val document = client.get(getAnimeUrl(anime), CacheControl.FORCE_NETWORK).useAsJsoup()
+        val details = if (fetchDetails) animeDetailsParse(document).apply { url = anime.url }.withFetchType() else anime
+        return SAnimeSeasonUpdate(details, if (fetchSeasons) seasonList(document, details) else seasons)
+    }
+
+    private fun seasonList(document: Document, anime: SAnime): List<SAnime> = document.select(seasonListSelector)
+        .mapNotNull { season ->
             val number = season.selectFirst("span.se-t")?.text()?.toIntOrNull() ?: return@mapNotNull null
             SAnime.create().apply {
                 url = "${anime.url}#$SEASON_FRAGMENT$number"
@@ -121,10 +134,24 @@ abstract class AnimeOnlineNinja : DooPlay() {
                 fetch_type = FetchType.Episodes
             }
         }.sortedByDescending { it.season_number }
+
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate {
+        if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
+        val document = getRealAnimeDoc(client.get(getAnimeUrl(anime), CacheControl.FORCE_NETWORK).useAsJsoup())
+        // A season entry is its series page with the season number in the url fragment.
+        val season = anime.url.substringAfter("#$SEASON_FRAGMENT", "").ifEmpty { null }
+        return SAnimeUpdate(
+            anime = if (fetchDetails) animeDetailsParse(document).apply { url = anime.url }.withFetchType() else anime,
+            episodes = if (fetchEpisodes) seasonEpisodes(document, season) else episodes,
+        )
     }
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
-        val document = getRealAnimeDoc(response.useAsJsoup())
+    private fun seasonEpisodes(document: Document, wanted: String?): List<SEpisode> {
         val seasons = document.select(seasonListSelector)
         if (seasons.isEmpty()) {
             return listOf(
@@ -135,7 +162,6 @@ abstract class AnimeOnlineNinja : DooPlay() {
                 },
             )
         }
-        val wanted = response.request.url.fragment?.removePrefix(SEASON_FRAGMENT)
         return seasons
             .filter { wanted == null || it.selectFirst("span.se-t")?.text() == wanted }
             .flatMap { season -> season.select(episodeListSelector()).map(::seasonEpisode) }
@@ -164,15 +190,15 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     override val additionalInfoItems = listOf("Título", "Temporadas", "Episodios", "Duración media")
 
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
-        val document = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().useAsJsoup()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
         return document.select("ul#playeroptionsul li[data-post]").parallelCatchingFlatMap { player ->
             val label = player.selectFirst("span.title")?.text().orEmpty()
             hostersFromEmbed(playerEmbedUrl(player), label)
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val url = hoster.internalData
         return hostVideos(url, hoster.hosterName) ?: universalExtractor.videosFromUrl(url, headers, prefix = "${hoster.hosterName} ")
     }
