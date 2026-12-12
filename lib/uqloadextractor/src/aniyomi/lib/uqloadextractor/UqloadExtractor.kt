@@ -3,12 +3,16 @@ package aniyomi.lib.uqloadextractor
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.lib.autoUnpacker
 import keiyoushi.utils.useAsJsoup
+import okhttp3.FormBody
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import org.jsoup.nodes.Document
 
 class UqloadExtractor(private val client: OkHttpClient) {
 
@@ -17,13 +21,15 @@ class UqloadExtractor(private val client: OkHttpClient) {
     companion object {
         const val BASE_URL = "https://uqload.is/"
 
+        private const val EMBED_FORM_SELECTOR = "form#F1[action=/dl]"
         private val hostRegex by lazy { Regex("""https?://(?:www\.)?[^/]+/""") }
         private val packedSourceRegex by lazy { Regex(""""((?:https?:/)?/[^"]*(?:\.m3u8|\.mp4)[^"]*)"""") }
     }
 
     suspend fun videosFromUrl(url: String, prefix: String = ""): List<Video> {
         val fixedUrl = if (url.startsWith(BASE_URL, true)) url else url.replace(hostRegex, BASE_URL)
-        val doc = client.newCall(GET(fixedUrl)).awaitSuccess().useAsJsoup()
+        val page = client.newCall(GET(fixedUrl)).awaitSuccess().useAsJsoup()
+        val doc = if (page.selectFirst(EMBED_FORM_SELECTOR) != null) postEmbedForm(page) else page
 
         val quality = if (prefix.isNotBlank()) "${prefix.trim()} Uqload" else "Uqload"
         val videoHeaders = Headers.headersOf("Referer", fixedUrl)
@@ -55,6 +61,23 @@ class UqloadExtractor(private val client: OkHttpClient) {
 
         return sources.flatMap { videosFromSource(it, quality, fixedUrl, videoHeaders) }
             .distinctBy { it.videoUrl }
+    }
+
+    /**
+     * Newer embed pages only hold a form that their script fills with the file code from the path
+     * and posts to `/dl`, which answers with the player page.
+     */
+    private suspend fun postEmbedForm(page: Document): Document {
+        val pageUrl = page.location().toHttpUrl()
+        val fileCode = pageUrl.pathSegments.last().removeSuffix(".html").substringAfterLast('-')
+        val form = FormBody.Builder()
+            .add("op", "embed")
+            .add("file_code", fileCode)
+            .add("auto", "1")
+            .add("referer", "")
+            .build()
+        val headers = Headers.headersOf("Referer", pageUrl.toString(), "Origin", "https://${pageUrl.host}")
+        return client.newCall(POST("https://${pageUrl.host}/dl", headers, form)).awaitSuccess().useAsJsoup()
     }
 
     /**
