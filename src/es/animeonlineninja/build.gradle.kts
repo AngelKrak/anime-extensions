@@ -20,7 +20,6 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib:doodextractor"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:i18n"))
     implementation(project(":lib:luluextractor"))

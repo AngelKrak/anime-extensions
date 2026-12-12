@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.animeextension.es.animeonlineninja
 
 import android.util.Base64
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
@@ -24,6 +23,7 @@ import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
+import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
@@ -36,6 +36,7 @@ import keiyoushi.utils.parallelCatchingFlatMap
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.CacheControl
@@ -44,8 +45,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 @Source
 abstract class AnimeOnlineNinja : DooPlay() {
@@ -86,8 +89,8 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     override fun getFilterList() = filterList(intl)
 
-    // The site uses the DooPlay icon font instead of FontAwesome.
-    override val animeMenuSelector = "div.pag_episodes div.item a[href] i.icon-bars"
+    // Older episode pages use the DooPlay icon font for the series link, newer ones FontAwesome.
+    override val animeMenuSelector = "div.pag_episodes div.item a[href] i.icon-bars, div.pag_episodes div.item a[href] i.fa-bars"
 
     override val episodeMovieText get() = intl["movie_episode"]
 
@@ -122,7 +125,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             val number = season.selectFirst("span.se-t")?.text()?.toIntOrNull() ?: return@mapNotNull null
             SAnime.create().apply {
                 url = "${anime.url}#$SEASON_FRAGMENT$number"
-                title = season.selectFirst("span.title")?.ownText()?.ifEmpty { null } ?: intl.format("season_name", number)
+                title = seasonTitle(anime.title, season, number)
                 thumbnail_url = anime.thumbnail_url
                 // The app may show a season without fetching its details, so it starts with the series' ones.
                 description = anime.description
@@ -135,6 +138,12 @@ abstract class AnimeOnlineNinja : DooPlay() {
             }
         }.sortedByDescending { it.season_number }
 
+    // The player shows the entry's title, so a season keeps its series' name in front of the season's.
+    private fun seasonTitle(seriesTitle: String, season: Element, number: Int): String {
+        val name = season.selectFirst("span.title")?.ownText()?.ifEmpty { null } ?: intl.format("season_name", number)
+        return "$seriesTitle - $name"
+    }
+
     override suspend fun fetchAnimeUpdate(
         anime: SAnime,
         episodes: List<SEpisode>,
@@ -146,9 +155,17 @@ abstract class AnimeOnlineNinja : DooPlay() {
         // A season entry is its series page with the season number in the url fragment.
         val season = anime.url.substringAfter("#$SEASON_FRAGMENT", "").ifEmpty { null }
         return SAnimeUpdate(
-            anime = if (fetchDetails) animeDetailsParse(document).apply { url = anime.url }.withFetchType() else anime,
+            anime = if (fetchDetails) seasonDetails(document, anime, season) else anime,
             episodes = if (fetchEpisodes) seasonEpisodes(document, season) else episodes,
         )
+    }
+
+    private fun seasonDetails(document: Document, anime: SAnime, season: String?): SAnime {
+        val details = animeDetailsParse(document).apply { url = anime.url }.withFetchType()
+        val seasonElement = document.select(seasonListSelector).firstOrNull { it.selectFirst("span.se-t")?.text() == season }
+        val number = season?.toIntOrNull()
+        if (seasonElement != null && number != null) details.title = seasonTitle(details.title, seasonElement, number)
+        return details
     }
 
     private fun seasonEpisodes(document: Document, wanted: String?): List<SEpisode> {
@@ -195,7 +212,31 @@ abstract class AnimeOnlineNinja : DooPlay() {
         return document.select("ul#playeroptionsul li[data-post]").parallelCatchingFlatMap { player ->
             val label = player.selectFirst("span.title")?.text().orEmpty()
             hostersFromEmbed(playerEmbedUrl(player), label)
+        }.filterNot { isBehindChallenge(it.internalData) }
+            .parallelCatchingFlatMap { hoster -> if (isAvailable(hoster.internalData)) listOf(hoster) else emptyList() }
+    }
+
+    // These hosts answer every embed with Cloudflare's interactive check, which only a person can pass.
+    private fun isBehindChallenge(url: String): Boolean {
+        val host = url.toHttpUrlOrNull()?.host?.lowercase() ?: return false
+        return CHALLENGE_HOSTS.any { it in host }
+    }
+
+    private val probeClient by lazy { client.newBuilder().callTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS).build() }
+
+    // A mirror whose host is gone or whose file was deleted would only show up as a server without
+    // videos. Anything else, a Cloudflare check or a slow host included, stays.
+    private suspend fun isAvailable(url: String): Boolean = try {
+        probeClient.newCall(GET(url, headers)).await().use { response ->
+            val smallPage = response.peekBody(SMALL_PAGE_BYTES).string().takeIf { it.length < SMALL_PAGE_BYTES }
+            response.code !in GONE_CODES && smallPage?.contains("deleted", ignoreCase = true) != true
         }
+    } catch (e: UnknownHostException) {
+        false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -229,7 +270,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
      * before base64-encoding it.
      */
     private fun multiServerHosters(player: MultiServerData): List<Hoster> = player.langs.flatMap { language ->
-        language.items.map { hoster("${language.code} ${it.name}", decodeLink(it.url, player.pk)) }
+        language.items.map { hoster("${language.code} ${it.name}", decodeLink(it.url, player.pk).withLiveDomain()) }
     }
 
     // Mirrors without a dedicated extractor fall back to a WebView, which is too heavy to run for every
@@ -245,6 +286,9 @@ abstract class AnimeOnlineNinja : DooPlay() {
                 .thenByDescending { it.hosterName.contains(server, true) },
         )
     }
+
+    // luluvdo.com no longer resolves; lulustream.com redirects to Lulu's current domain.
+    private fun String.withLiveDomain() = replace("://luluvdo.com/", "://lulustream.com/")
 
     private fun decodeLink(encoded: String, key: String): String {
         val bytes = Base64.decode(encoded, Base64.DEFAULT)
@@ -266,7 +310,6 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Mp4Upload" -> mp4uploadExtractor.videosFromUrl(url, headers, prefix = "$label ")
             "StreamTape" -> streamTapeExtractor.videosFromUrl(url, label)
             "MixDrop" -> mixDropExtractor.videosFromUrl(url, prefix = "$label ")
-            "DoodStream" -> doodExtractor.videosFromUrl(url, label, false)
             "SaveFiles" -> savefileExtractor.videosFromUrl(url, "$label ")
             "Lulu" -> luluExtractor.videosFromUrl(url, "$label ")
             "Voe" -> voeExtractor.videosFromUrl(url, "$label ")
@@ -284,7 +327,6 @@ abstract class AnimeOnlineNinja : DooPlay() {
     private val mp4uploadExtractor by lazy { Mp4uploadExtractor(client) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
     private val mixDropExtractor by lazy { MixDropExtractor(client) }
-    private val doodExtractor by lazy { DoodExtractor(client) }
     private val savefileExtractor by lazy { SavefileExtractor(client, preferences) }
     private val luluExtractor by lazy { LuluExtractor(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
@@ -351,6 +393,10 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     companion object {
         private const val SERIES_PATH = "anime"
+        private const val PROBE_TIMEOUT_SECONDS = 10L
+        private const val SMALL_PAGE_BYTES = 1024L
+        private val GONE_CODES = setOf(404, 410)
+        private val CHALLENGE_HOSTS = listOf("dood", "d000d", "d0000d", "ds2play", "ds2video", "playmogo")
         private const val SEASON_FRAGMENT = "temporada-"
         private const val PREF_LANG_KEY = "preferred_lang"
         private const val PREF_LANG_DEFAULT = "SUB"
@@ -365,7 +411,6 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Mp4Upload" to listOf("mp4upload"),
             "StreamTape" to listOf("streamtape", "stape", "shavetape"),
             "MixDrop" to listOf("mixdrop", "mxdrop"),
-            "DoodStream" to listOf("dood", "d000d", "d0000d", "ds2play", "ds2video", "playmogo"),
             "SaveFiles" to listOf("savefiles"),
             "Lulu" to listOf("luluvid", "lulustream", "luluvdo", "lplaygo", "luplaylu"),
             // VOE hides behind ever-changing redirect domains; these are the ones the site uses.
