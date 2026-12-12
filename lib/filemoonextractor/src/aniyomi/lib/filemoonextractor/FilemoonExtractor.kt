@@ -404,7 +404,10 @@ class FilemoonExtractor(private val client: OkHttpClient) {
     }
 
     // --- PoW Solver (Memory-hard hash from Python) ---
-    private fun solvePow(nonce: String, difficulty: Int, maxIterations: Int = 200000): String {
+    // A counter passes with odds 2^-difficulty, so a fixed cap (it was 200k) failed about 1 in 20
+    // challenges at difficulty 16. 32 times the expected count leaves a failure chance near e^-32.
+    private fun solvePow(nonce: String, difficulty: Int): String {
+        val maxIterations = (1L shl difficulty) * 32
         val prefix = ("$nonce:").toByteArray(Charsets.ISO_8859_1)
         val bufferSize = 512
         val bufferMask = 511
@@ -416,7 +419,7 @@ class FilemoonExtractor(private val client: OkHttpClient) {
 
         // Reused across iterations to avoid allocating a 512-element array on every loop pass.
         val buf = LongArray(bufferSize)
-        for (counter in 0..maxIterations) {
+        for (counter in 0L..maxIterations) {
             val counterBytes = counter.toString().toByteArray(Charsets.ISO_8859_1)
             val input = prefix + counterBytes
 
