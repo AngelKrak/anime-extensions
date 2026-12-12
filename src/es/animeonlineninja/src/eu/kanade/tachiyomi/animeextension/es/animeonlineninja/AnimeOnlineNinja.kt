@@ -43,6 +43,7 @@ import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.net.UnknownHostException
@@ -227,16 +228,48 @@ abstract class AnimeOnlineNinja : DooPlay() {
     // A mirror whose host is gone or whose file was deleted would only show up as a server without
     // videos. Anything else, a Cloudflare check or a slow host included, stays.
     private suspend fun isAvailable(url: String): Boolean = try {
-        probeClient.newCall(GET(url, headers)).await().use { response ->
-            val smallPage = response.peekBody(SMALL_PAGE_BYTES).string().takeIf { it.length < SMALL_PAGE_BYTES }
-            response.code !in GONE_CODES && smallPage?.contains("deleted", ignoreCase = true) != true
+        val pageUrl = probeUrl(url)
+        val page = probeClient.newCall(GET(pageUrl, headers.newBuilder().set("Referer", url).build())).await().use { response ->
+            if (response.code in GONE_CODES) return false
+            Jsoup.parse(response.peekBody(PROBE_PAGE_BYTES).string(), pageUrl)
         }
+        val player = if (page.selectFirst(EMBED_FORM_SELECTOR) != null) postEmbedForm(page) else page
+        !player.isRemovalNotice()
     } catch (e: UnknownHostException) {
         false
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         true
+    }
+
+    // Filemoon and UPNShare pages are scripts that always load; only their APIs tell whether the file exists.
+    private fun probeUrl(url: String): String {
+        val embed = url.toHttpUrl()
+        return when (serverOf(url)) {
+            "Filemoon" -> "https://${embed.host}/api/videos/${embed.pathSegments.getOrNull(1)}/embed/details"
+            "UPNShare" -> "https://${embed.host}/api/public/resolve?file1=${embed.fragment?.substringBefore("&")}&host=${embed.host}"
+            else -> url
+        }
+    }
+
+    // XFileSharing hosts (Uqload, SaveFiles) only tell whether the file still exists once their embed form is posted.
+    private suspend fun postEmbedForm(page: Document): Document {
+        val pageUrl = page.location().toHttpUrl()
+        val form = FormBody.Builder()
+            .add("op", "embed")
+            .add("file_code", pageUrl.pathSegments.last().removeSuffix(".html").substringAfterLast('-'))
+            .add("auto", "1")
+            .add("referer", "")
+            .build()
+        val formHeaders = headers.newBuilder().set("Referer", pageUrl.toString()).build()
+        return probeClient.newCall(POST("https://${pageUrl.host}/dl", formHeaders, form)).await().useAsJsoup()
+    }
+
+    // Removal notices are short pages; on a real player page these words only show up inside scripts.
+    private fun Document.isRemovalNotice(): Boolean {
+        val text = body().text()
+        return REMOVAL_TEXT.containsMatchIn(title()) || (text.length < NOTICE_TEXT_LENGTH && REMOVAL_TEXT.containsMatchIn(text))
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -315,6 +348,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Voe" -> voeExtractor.videosFromUrl(url, "$label ")
             "Mega" -> megaExtractor.videosFromUrl(url, "$label ").map { it.withSoftwareDecoding() }
             "Hexload" -> hexloadExtractor.videosFromUrl(url, "$label ")
+            "UPNShare" -> unsExtractor.videosFromUrl(url, "$label ")
             "HLS" -> listOf(Video(videoUrl = url, videoTitle = "$label HLS", headers = zillaHeaders(url)))
             else -> null
         }
@@ -332,6 +366,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
     private val hexloadExtractor by lazy { HexloadExtractor(client, headers) }
+    private val unsExtractor by lazy { UnsExtractor(client, headers) }
 
     // Zilla only serves its playlist parts to requests that look like its own player.
     private fun zillaHeaders(url: String) = headers.newBuilder()
@@ -394,8 +429,13 @@ abstract class AnimeOnlineNinja : DooPlay() {
     companion object {
         private const val SERIES_PATH = "anime"
         private const val PROBE_TIMEOUT_SECONDS = 10L
-        private const val SMALL_PAGE_BYTES = 1024L
-        private val GONE_CODES = setOf(404, 410)
+        private const val PROBE_PAGE_BYTES = 64 * 1024L
+        private const val NOTICE_TEXT_LENGTH = 300
+        private const val EMBED_FORM_SELECTOR = "form#F1[action=/dl]"
+        private val REMOVAL_TEXT = Regex("deleted|removed|no longer available|not found", RegexOption.IGNORE_CASE)
+
+        // 52x come from Cloudflare when the host behind it is down.
+        private val GONE_CODES = setOf(404, 410, 521, 522, 523, 525, 530)
         private val CHALLENGE_HOSTS = listOf("dood", "d000d", "d0000d", "ds2play", "ds2video", "playmogo")
         private const val SEASON_FRAGMENT = "temporada-"
         private const val PREF_LANG_KEY = "preferred_lang"
@@ -417,6 +457,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Voe" to listOf("voe", "juliaeachsomeone", "loritrainingstate"),
             "Mega" to listOf("mega.nz"),
             "Hexload" to listOf("hexload"),
+            "UPNShare" to listOf("uns.bio", "upnshare"),
             "HLS" to listOf("zilla-networks"),
         )
     }
