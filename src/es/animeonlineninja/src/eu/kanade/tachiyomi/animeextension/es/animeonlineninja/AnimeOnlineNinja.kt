@@ -349,6 +349,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Mega" -> megaExtractor.videosFromUrl(url, "$label ").map { it.withSoftwareDecoding() }
             "Hexload" -> hexloadExtractor.videosFromUrl(url, "$label ")
             "UPNShare" -> unsExtractor.videosFromUrl(url, "$label ")
+            "EarnVids" -> unsExtractor.videosFromEmbed(url, label)
             "HLS" -> listOf(Video(videoUrl = url, videoTitle = "$label HLS", headers = zillaHeaders(url)))
             else -> null
         }
@@ -458,6 +459,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             "Mega" to listOf("mega.nz"),
             "Hexload" to listOf("hexload"),
             "UPNShare" to listOf("uns.bio", "upnshare"),
+            "EarnVids" to listOf("morencius", "vidhigh"),
             "HLS" to listOf("zilla-networks"),
         )
     }

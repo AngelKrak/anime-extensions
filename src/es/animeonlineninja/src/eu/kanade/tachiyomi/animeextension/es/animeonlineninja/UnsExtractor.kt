@@ -17,13 +17,23 @@ import javax.crypto.spec.SecretKeySpec
 
 // uns.bio player ("UPNShare"). Its page resolves the file id in the URL fragment into a turboembed
 // player, which asks `/api/stream/tracking` for the streams with the AES-encrypted slug and gets
-// them back encrypted in the `x-tracking` response header.
+// them back encrypted in the `x-tracking` response header. EarnVids embeds redirect to a player
+// built on the same API.
 class UnsExtractor(private val client: OkHttpClient, private val headers: Headers) {
 
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
 
     suspend fun videosFromUrl(url: String, prefix: String = ""): List<Video> {
         val playerUrl = resolvePlayer(url.toHttpUrl())?.toHttpUrl() ?: return emptyList()
+        return videosFromPlayer(playerUrl, "${prefix}UPNShare")
+    }
+
+    suspend fun videosFromEmbed(url: String, serverName: String = "EarnVids"): List<Video> {
+        val playerUrl = client.get(url, headers, ensureSuccess = false).use { it.request.url }
+        return videosFromPlayer(playerUrl, serverName)
+    }
+
+    private suspend fun videosFromPlayer(playerUrl: HttpUrl, serverName: String): List<Video> {
         val origin = "${playerUrl.scheme}://${playerUrl.host}"
         val playerHeaders = headers.newBuilder()
             .set("Referer", "$origin/")
@@ -39,7 +49,7 @@ class UnsExtractor(private val client: OkHttpClient, private val headers: Header
                         referer = "$origin/",
                         masterHeaders = playerHeaders,
                         videoHeaders = playerHeaders,
-                        videoNameGen = { quality -> "${prefix}UPNShare $network - $quality" },
+                        videoNameGen = { quality -> "$serverName $network - $quality" },
                     )
                 }.getOrDefault(emptyList())
             }
