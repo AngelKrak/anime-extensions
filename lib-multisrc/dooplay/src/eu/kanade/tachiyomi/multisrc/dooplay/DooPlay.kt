@@ -237,10 +237,10 @@ abstract class DooPlay :
         if (query.startsWith(PREFIX_SEARCH)) {
             val path = query.removePrefix(PREFIX_SEARCH)
             val response = client.get("$baseUrl/$path", CacheControl.FORCE_NETWORK)
-            val pageUrl = response.request.url.toString()
+            // An episode link opens its series, so the entry takes the series page's url.
             val document = getRealAnimeDoc(response.useAsJsoup())
             val details = animeDetailsParse(document).apply {
-                setUrlWithoutDomain(pageUrl)
+                setUrlWithoutDomain(document.location())
                 initialized = true
             }
             return AnimesPage(listOf(details), false)
