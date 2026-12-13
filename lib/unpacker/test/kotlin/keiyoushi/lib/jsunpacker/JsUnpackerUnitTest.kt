@@ -1,6 +1,7 @@
 package keiyoushi.lib.jsunpacker
 
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
@@ -33,6 +34,17 @@ class JsUnpackerUnitTest {
     fun callUnpackedCorrectly() {
         val unpacked = JsUnpacker.unpackAndCombine(PACKED_CALL)
         assertTrue("JsUnpacker did not unpack call correctly", callUnpackCheck(unpacked))
+    }
+
+    @Test
+    fun base10WordsUnpackedCorrectly() {
+        // MixDrop's player script: keys from 10 up are base-10 numbers, not base-62 letters
+        val packed = "eval(function(p,a,c,k,e,d){e=function(c){return c};if(!''.replace(/^/,String))" +
+            "{while(c--){d[c]=k[c]||c}k=[function(e){return d[e]}];e=function(){return'\\\\w+'};c=1};" +
+            "while(c--){if(k[c]){p=p.replace(new RegExp('\\\\b'+e(c)+'\\\\b','g'),k[c])}}return p}" +
+            "('0.11=\"//1/2.3\";0.10=\"4\"',10,12,'MDCore|cdn|v2|mp4|x|a5|a6|a7|a8|a9|ref|wurl'.split('|'),0,{}))"
+
+        assertEquals("MDCore.wurl=\"//cdn/v2.mp4\";MDCore.ref=\"x\"", JsUnpacker.unpackAndCombine(packed))
     }
 
     private fun callUnpackCheck(unpacked: String?): Boolean = unpacked == UNPACKED_CALL || unpacked == UNPACKED_CALL_ALLOWED

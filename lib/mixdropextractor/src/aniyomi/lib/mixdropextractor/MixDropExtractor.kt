@@ -4,7 +4,7 @@ import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.util.asJsoup
-import keiyoushi.lib.unpacker.Unpacker
+import keiyoushi.lib.jsunpacker.JsUnpacker
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import java.net.URLDecoder
@@ -26,7 +26,8 @@ class MixDropExtractor(private val client: OkHttpClient) {
         val doc = client.newCall(GET(url, headers)).execute().asJsoup()
         val unpacked = doc.selectFirst("script:containsData(eval):containsData(MDCore)")
             ?.data()
-            ?.let(Unpacker::unpack)
+            // MixDrop packs in base 10 now, which Unpacker reads as base 62
+            ?.let(JsUnpacker::unpackAndCombine)
             ?: return emptyList()
 
         val videoUrl = "https:" + unpacked.substringAfter("Core.wurl=\"")
