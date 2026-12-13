@@ -181,6 +181,15 @@ class MegaStreamServerTest {
     }
 
     @Test
+    fun transferQuotaErrorReachesThePlayer() {
+        errorCode = 509
+        request("bytes=1-20").use {
+            assertEquals(509, it.code)
+            assertNull(it.header("Content-Range"))
+        }
+    }
+
+    @Test
     fun truncatedRangesAreRejectedAndClosed() {
         truncate = true
         request("bytes=1-20").use {

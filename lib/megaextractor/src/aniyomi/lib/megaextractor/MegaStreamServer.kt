@@ -9,6 +9,7 @@ import okio.cipherSource
 import org.nanohttpd.protocols.http.IHTTPSession
 import org.nanohttpd.protocols.http.NanoHTTPD
 import org.nanohttpd.protocols.http.request.Method
+import org.nanohttpd.protocols.http.response.IStatus
 import org.nanohttpd.protocols.http.response.Response
 import org.nanohttpd.protocols.http.response.Response.newFixedLengthResponse
 import org.nanohttpd.protocols.http.response.Status
@@ -85,13 +86,20 @@ internal object MegaStreamServer : NanoHTTPD("127.0.0.1", 0) {
         }
     }
 
+    // MEGA answers 509 once the IP has used up its transfer quota, which NanoHTTPD has no status for.
+    // Passed on as is, the player can tell it from a dead link and stop asking for fresh ones.
+    private fun upstreamStatus(code: Int): IStatus = Status.lookup(code) ?: object : IStatus {
+        override fun getDescription() = "$code ${if (code == 509) "Bandwidth Limit Exceeded" else "Upstream Error"}"
+        override fun getRequestStatus() = code
+    }
+
     private fun stream(file: RegisteredStream, range: LongRange, status: Status, length: Long): Response {
         val alignedStart = range.first / 16 * 16
         val url = file.url.newBuilder().addPathSegment("$alignedStart-${range.last}").build()
         val upstream = file.client.newCall(Request.Builder().url(url).headers(file.headers).build()).execute()
         if (!upstream.isSuccessful) {
             upstream.close()
-            return newFixedLengthResponse(Status.lookup(upstream.code) ?: Status.SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "MEGA stream unavailable")
+            return newFixedLengthResponse(upstreamStatus(upstream.code), MIME_PLAINTEXT, "MEGA stream unavailable")
         }
         try {
             val expectedLength = range.last - alignedStart + 1
