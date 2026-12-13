@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Animostream"
     className = "Animostream"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
