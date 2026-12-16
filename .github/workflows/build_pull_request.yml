@@ -108,6 +108,7 @@ jobs:
     timeout-minutes: 30
     if: ${{ toJson(fromJson(needs.prepare.outputs.matrix).chunk) != '[]' }}
     strategy:
+      fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout PR
@@ -144,7 +145,7 @@ jobs:
           WYZIE_API: ${{ secrets.WYZIE_API }}
           MODULES: ${{ join(matrix.chunk.modules, ' ') }}
         run: |
-          ./gradlew $MODULES
+          .github/scripts/build-modules.sh $MODULES
 
       - name: Upload APKs (${{ matrix.chunk.number }})
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

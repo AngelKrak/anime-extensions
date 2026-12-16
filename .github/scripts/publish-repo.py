@@ -36,7 +36,30 @@ REPO_ICON_DIR.mkdir(parents=True, exist_ok=True)
 APK_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/apk"
 ICON_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/icon"
 
+# Modules whose build failed keep their published version instead of disappearing from the index.
+SOURCE_DIR = Path(__file__).resolve().parents[2] / "src"
+
+
+def has_apk(info_file: Path) -> bool:
+    return any((info_file.parent / "outputs/apk").glob("*/*.apk"))
+
+
+def module_of(package_name: str) -> str:
+    return ".".join(package_name.split(".")[-2:])
+
+
+info_files = [file for file in ARTIFACTS_DIR.glob("**/keiyoushi-source-info.json") if has_apk(file)]
+built = {module_of(json.loads(file.read_text(encoding="utf-8"))["packageName"]) for file in info_files}
+
+
+def failed_to_build(module: str) -> bool:
+    return module not in built and SOURCE_DIR.joinpath(*module.split("."), "build.gradle.kts").is_file()
+
+
 to_delete: list[str] = json.loads(sys.argv[1])
+for module in filter(failed_to_build, to_delete):
+    print(f"::warning::{module} was not built, keeping its published version")
+to_delete = [module for module in to_delete if not failed_to_build(module)]
 # Every extension was rebuilt from scratch: the build output is the source of truth, so
 # nothing is carried over from the published index. This is what drops extensions deleted
 # from the source tree, which a diff against the empty tree can't see.
@@ -56,7 +79,7 @@ for module in to_delete:
 # sibling in the same build dir. aapt reads the icon out of the APK
 new_extensions: list[index_pb2.Extension] = []
 
-for info_file in ARTIFACTS_DIR.glob("**/keiyoushi-source-info.json"):
+for info_file in info_files:
     with info_file.open(encoding="utf-8") as f:
         info = json.load(f)
     package_name = info["packageName"]
@@ -109,7 +132,7 @@ with REPO_DIR.joinpath("index.json").open() as f:
 all_extensions = [
     ext
     for ext in remote_proto.extensionList.extensions
-    if not full_rebuild
+    if (not full_rebuild or failed_to_build(module_of(ext.packageName)))
     and not any(ext.packageName.endswith(f".{module}") for module in to_delete)
 ]
 all_extensions.extend(new_extensions)

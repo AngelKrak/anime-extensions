@@ -20,7 +20,7 @@ jobs:
   mirror:
     if: github.repository == 'angelkrak2013/anime-extensions'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -64,4 +64,4 @@ jobs:
             refs+=("^refs/remotes/origin/master" "HEAD:refs/heads/master")
           fi
           auth=$(printf '%s:%s' "$MIRROR_USER" "$MIRROR_TOKEN" | base64 -w0)
-          git -c http.extraHeader="Authorization: Basic $auth" push --force --prune "$MIRROR_URL" "${refs[@]}"
+          .github/scripts/retry.sh git -c http.extraHeader="Authorization: Basic $auth" push --force --prune "$MIRROR_URL" "${refs[@]}"

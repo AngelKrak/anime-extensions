@@ -1,5 +1,6 @@
 # Merges yuzono/anime-extensions master into this fork once a day. The push uses BOT_PAT so it
-# starts the CI build; a merge with conflicts fails the run and has to be resolved by hand.
+# starts the CI build. merge-upstream.py solves the usual conflicts; the rest are listed in an issue
+# and have to be merged by hand.
 name: Sync Upstream
 
 on:
@@ -9,11 +10,17 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}
+
 jobs:
   sync:
     if: github.repository == 'angelkrak2013/anime-extensions'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,14 +29,39 @@ jobs:
           token: ${{ secrets.BOT_PAT }}
 
       - name: Merge yuzono/anime-extensions
+        id: merge
         run: |
           git config user.name "angelkrak2013"
           git config user.email "367652597+angelkrak2013@users.noreply.github.com"
           git remote add upstream https://github.com/yuzono/anime-extensions.git
           git fetch upstream master
-          if git merge-base --is-ancestor upstream/master HEAD; then
-            echo "Already up to date with upstream."
+          .github/scripts/merge-upstream.py upstream/master "$RUNNER_TEMP/conflicts.md"
+          git push origin master
+
+      - name: Update the conflicts issue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Conflictos al sincronizar con yuzono"
+          MERGED: ${{ steps.merge.outcome == 'success' }}
+        run: |
+          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+
+          if [ "$MERGED" = "true" ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "La sincronización ya no tiene conflictos."
+            fi
             exit 0
           fi
-          git merge --no-edit upstream/master
-          git push origin master
+          # Failed before finding conflicts, e.g. a network error: the next run tries again
+          [ -f "$RUNNER_TEMP/conflicts.md" ] || exit 0
+
+          body=$(printf '%s\n\n%s\n' \
+            "Estos cambios de yuzono/anime-extensions hay que fusionarlos a mano:" \
+            "$(cat "$RUNNER_TEMP/conflicts.md")")
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
