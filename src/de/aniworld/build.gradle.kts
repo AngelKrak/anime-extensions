@@ -8,7 +8,7 @@ yuzono {
     name = "AniWorld"
     versionCode = 46
     contentWarning = ContentWarning.SAFE
-    libVersion = "14"
+    libVersion = "16"
 
     source {
         lang = "de"
