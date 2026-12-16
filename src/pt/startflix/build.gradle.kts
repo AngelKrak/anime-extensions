@@ -6,6 +6,7 @@ plugins {
 
 yuzono {
     name = "Startflix"
+    theme = "dooplay"
     versionCode = 13
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
@@ -22,7 +23,6 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib-multisrc:dooplay"))
     implementation(project(":lib:playlistutils"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:vidsrcextractor"))

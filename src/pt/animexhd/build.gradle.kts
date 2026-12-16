@@ -6,6 +6,7 @@ plugins {
 
 yuzono {
     name = "AnimeXHD"
+    theme = "dooplay"
     versionCode = 10
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
@@ -17,7 +18,6 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib-multisrc:dooplay"))
     implementation(project(":lib:bloggerextractor"))
     implementation(project(":lib:fireplayerextractor"))
 }

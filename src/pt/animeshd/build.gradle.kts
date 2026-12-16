@@ -6,7 +6,8 @@ plugins {
 
 yuzono {
     name = "Animes HD"
-    versionCode = 5
+    theme = "dooplay"
+    versionCode = 6
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -17,6 +18,5 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib-multisrc:dooplay"))
     implementation(project(":lib:bloggerextractor"))
 }

@@ -11,24 +11,24 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.network.get
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParse
+import keiyoushi.utils.useAsJsoup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
@@ -45,34 +45,34 @@ abstract class AnimesHD : DooPlay() {
     override fun headersBuilder() = super.headersBuilder().set("Referer", "$baseUrl/")
 
     // The site has a full archive but no public popularity ranking.
-    override fun popularAnimeRequest(page: Int) = GET(pageUrl("animes", page), headers)
+    override fun popularAnimeUrl(page: Int) = pageUrl("animes", page)
     override fun popularAnimeSelector() = "#archive-content article.item.tvshows > .poster"
     override fun popularAnimeNextPageSelector() = ".pagination a:has(#nextpagination), .resppages a:has(.fa-chevron-right)"
     override fun latestUpdatesNextPageSelector() = popularAnimeNextPageSelector()
     override fun searchAnimeNextPageSelector() = popularAnimeNextPageSelector()
     override fun latestUpdatesSelector() = ".result-item .image a:has(.tvshows)"
-    override fun latestUpdatesRequest(page: Int) = searchRequest(page, "")
-    override fun popularAnimeParse(response: Response) = super.popularAnimeParse(response).also {
+    override fun latestUpdatesUrl(page: Int) = catalogUrl(page, "")
+    override fun popularAnimeParse(document: Document) = super.popularAnimeParse(document).also {
         debug("popular items=${it.animes.size} next=${it.hasNextPage}")
     }
-    override fun latestUpdatesParse(response: Response) = super.latestUpdatesParse(response).also {
+    override fun latestUpdatesParse(document: Document) = super.latestUpdatesParse(document).also {
         debug("latest items=${it.animes.size} next=${it.hasNextPage}")
     }
     private fun pageUrl(path: String, page: Int) = "$baseUrl/${path.trim('/').let { if (it.isBlank()) "" else "$it/" }}${if (page > 1) "page/$page/" else ""}"
-    private fun searchRequest(page: Int, query: String) = GET(
-        pageUrl("", page).toHttpUrl().newBuilder().addQueryParameter("s", query)
-            .addQueryParameter("post_type", "tvshows").addQueryParameter("orderby", "date")
-            .addQueryParameter("order", "DESC").build(),
-        headers,
-    )
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): okhttp3.Request {
+    private fun catalogUrl(page: Int, query: String) = pageUrl("", page).toHttpUrl().newBuilder()
+        .addQueryParameter("s", query)
+        .addQueryParameter("post_type", "tvshows")
+        .addQueryParameter("orderby", "date")
+        .addQueryParameter("order", "DESC")
+        .build().toString()
+    override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
         val path = filters.firstInstanceOrNull<GenreFilter>()?.toUriPart().orEmpty()
-        return if (query.isNotBlank() || path.isBlank()) searchRequest(page, query) else GET(pageUrl(path, page), headers)
+        return if (query.isNotBlank() || path.isBlank()) catalogUrl(page, query) else pageUrl(path, page)
     }
-    override fun searchAnimeParse(response: Response): AnimesPage {
-        val doc = response.asJsoup()
-        val selector = if (response.request.url.queryParameter("s") != null) latestUpdatesSelector() else popularAnimeSelector()
-        return AnimesPage(doc.select(selector).map(::popularAnimeFromElement).distinctBy { it.url }, doc.selectFirst(popularAnimeNextPageSelector()) != null)
+    override fun searchAnimeParse(document: Document): AnimesPage {
+        val isCatalog = document.location().toHttpUrl().queryParameter("s") != null
+        val selector = if (isCatalog) latestUpdatesSelector() else popularAnimeSelector()
+        return AnimesPage(document.select(selector).map(::popularAnimeFromElement).distinctBy { it.url }, document.selectFirst(popularAnimeNextPageSelector()) != null)
             .also { debug("search items=${it.animes.size} next=${it.hasNextPage}") }
     }
 
@@ -109,9 +109,8 @@ abstract class AnimesHD : DooPlay() {
         debug("details cover=${thumbnail_url != null} genres=${header.select(".sgeneros a").size}")
     }
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
-        val doc = response.asJsoup()
-        val seasons = doc.select("#seasons > .se-c")
+    override fun episodeListParse(document: Document): List<SEpisode> {
+        val seasons = document.select("#seasons > .se-c")
         return seasons.flatMap { season ->
             val number = season.selectFirst(".se-q .se-t")?.text().orEmpty()
             season.select("ul.episodios > li:has(.episodiotitle a)").map { episodeFromElement(it, number) }
@@ -129,9 +128,9 @@ abstract class AnimesHD : DooPlay() {
     private fun parseDate(value: String?) = synchronized(dateFormat) { dateFormat.tryParse(value?.replace(".", "")) }
 
     private val blogger by lazy { BloggerExtractor(client) }
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
-        val doc = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().asJsoup()
-        val episodeUrl = doc.location().ifBlank { baseUrl + episode.url }
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val doc = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
+        val episodeUrl = doc.location()
         val options = doc.select("#playeroptions li[data-post][data-type][data-nume]")
         return options.mapNotNull { option ->
             val nume = option.attr("data-nume")
@@ -154,7 +153,7 @@ abstract class AnimesHD : DooPlay() {
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val option = runCatching { Json.decodeFromString<PlayerOption>(hoster.internalData) }.getOrNull()
             ?: return emptyList()
         val language = when {
