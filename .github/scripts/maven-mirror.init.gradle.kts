@@ -9,6 +9,10 @@ beforeSettings {
             mavenContent { releasesOnly() }
         }
     }
-    // Declaring a plugin repository turns the default one off, which some included builds rely on.
-    pluginManagement.repositories.gradlePluginPortal()
+}
+
+// Declaring a plugin repository turns the default one off. Only the builds that declare none need it
+// back; the others keep their own order.
+settingsEvaluated {
+    if (pluginManagement.repositories.size == 1) pluginManagement.repositories.gradlePluginPortal()
 }

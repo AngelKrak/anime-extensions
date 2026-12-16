@@ -6,7 +6,7 @@ set -uo pipefail
 MIRROR_SCRIPT="$(dirname "$0")/maven-mirror.init.gradle.kts"
 ATTEMPTS=4
 DELAY=60
-NETWORK_ERROR='Received status code (429|5[0-9]{2})|Could not (GET|HEAD) |Read timed out|[Cc]onnect(ion)? (timed out|reset|refused)|UnknownHostException|Remote host terminated the handshake'
+NETWORK_ERROR='Received status code (429|5[0-9]{2})|Could not (GET|HEAD) |Read timed out|[Cc]onnect(ion)? (timed out|reset|refused)|UnknownHostException|was not found in any of the following sources|Remote host terminated the handshake'
 
 log=$(mktemp)
 for ((attempt = 1; ; attempt++)); do
