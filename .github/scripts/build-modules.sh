@@ -3,13 +3,14 @@
 # only when a download failed: Maven Central answers 429 to the many requests of a large build.
 set -uo pipefail
 
+MIRROR_SCRIPT="$(dirname "$0")/maven-mirror.init.gradle.kts"
 ATTEMPTS=4
 DELAY=60
 NETWORK_ERROR='Received status code (429|5[0-9]{2})|Could not (GET|HEAD) |Read timed out|[Cc]onnect(ion)? (timed out|reset|refused)|UnknownHostException|Remote host terminated the handshake'
 
 log=$(mktemp)
 for ((attempt = 1; ; attempt++)); do
-  ./gradlew --continue "$@" 2>&1 | tee "$log"
+  ./gradlew --init-script "$MIRROR_SCRIPT" --continue "$@" 2>&1 | tee "$log"
   status=${PIPESTATUS[0]}
   if ((status == 0 || attempt == ATTEMPTS)) || ! grep -qE "$NETWORK_ERROR" "$log"; then
     break
