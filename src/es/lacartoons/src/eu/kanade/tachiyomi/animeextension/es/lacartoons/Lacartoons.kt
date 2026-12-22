@@ -170,6 +170,9 @@ abstract class Lacartoons :
                 StreamWishExtractor(client, docHeaders).videosFromUrl(url, videoNameGen = { "StreamWish:$it" })
             }
 
+            // dhtpre.com answers 404; its files are still served by this VidHide mirror.
+            embedUrl.contains("dhtpre") -> VidHideExtractor(client, headers).videosFromUrl(url.replace("dhtpre.com/embed/", "callistanise.com/v/"))
+
             embedUrl.contains("vidhide") || embedUrl.contains("streamhide") ||
                 embedUrl.contains("guccihide") || embedUrl.contains("streamvid") -> VidHideExtractor(client, headers).videosFromUrl(url)
 
