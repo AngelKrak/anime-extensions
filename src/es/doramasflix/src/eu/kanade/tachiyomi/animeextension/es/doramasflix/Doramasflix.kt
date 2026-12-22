@@ -315,9 +315,9 @@ abstract class Doramasflix :
             "upstream" in host -> SERVER_UPSTREAM
             "streamlare" in host -> SERVER_STREAMLARE
             "vudeo" in host || "vudea" in host -> SERVER_VUDEO
-            "mixdrop" in host || "mxdrop" in host -> SERVER_MIXDROP
-            "wish" in host -> SERVER_STREAMWISH
-            "filelions" in host || "vidhide" in host || "streamhide" in host || "ahvsh" in host -> SERVER_VIDHIDE
+            "mixdrop" in host || "mxdrop" in host || "m1xdrop" in host -> SERVER_MIXDROP
+            "wish" in host || "ghbrisk" in host -> SERVER_STREAMWISH
+            "filelions" in host || "vidhide" in host || "callistanise" in host || "streamhide" in host || "ahvsh" in host -> SERVER_VIDHIDE
             else -> null
         }
     }
