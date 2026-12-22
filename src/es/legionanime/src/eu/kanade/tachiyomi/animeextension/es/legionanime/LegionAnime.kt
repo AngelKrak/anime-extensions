@@ -296,13 +296,12 @@ abstract class LegionAnime :
     )
 
     override fun homeSections() = listOf(
-        HomeSection("Próximos estrenos", filtersWith(ORDER_NEWEST, STATUS_UPCOMING)),
+        HomeSection("Viendo ahora", filtersWith(ORDER_RECENTLY_WATCHED)),
         HomeSection("Mejor calificados", filtersWith(ORDER_TOP_RATED)),
     )
 
-    private fun filtersWith(order: String, status: String = "") = getFilterList().apply {
+    private fun filtersWith(order: String) = getFilterList().apply {
         getOrderByFilter()?.select(order)
-        getStateFilter()?.select(status)
     }
 
     private class StateFilter :
@@ -387,8 +386,7 @@ abstract class LegionAnime :
         private const val PREF_LATEST_AIRING_KEY = "latest_only_airing"
         private const val PREF_LATEST_AIRING_DEFAULT = true
         private const val STATUS_AIRING = "1"
-        private const val STATUS_UPCOMING = "3"
-        private const val ORDER_NEWEST = "2"
+        private const val ORDER_RECENTLY_WATCHED = "1"
         private const val ORDER_TOP_RATED = "6"
     }
 }
