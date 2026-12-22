@@ -19,9 +19,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
+import java.util.concurrent.TimeUnit
 
 class StreamWishExtractor(private val client: OkHttpClient, private val headers: Headers) {
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
+
+    // A dead CDN never answers, and waiting for the default timeout on each one outlasts the app's limit per hoster.
+    private val cdnPlaylistUtils by lazy {
+        PlaylistUtils(client.newBuilder().callTimeout(CDN_TIMEOUT_SECONDS, TimeUnit.SECONDS).build(), headers)
+    }
     private val json = Json {
         isLenient = true
         ignoreUnknownKeys = true
@@ -104,7 +110,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                     var bareVideos = emptyList<Video>()
                     for (masterUrl in masterUrls) {
                         val videos = runCatching {
-                            playlistUtils.extractFromHls(
+                            cdnPlaylistUtils.extractFromHls(
                                 playlistUrl = masterUrl,
                                 referer = masterUrl.toHttpUrlOrNull()
                                     ?.let { "${it.scheme}://${it.host}/" }
@@ -179,6 +185,7 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
     private data class TrackDto(val file: String, val kind: String, val label: String? = null)
 
     companion object {
+        private const val CDN_TIMEOUT_SECONDS = 6L
         private val HLS_SOURCE_REGEX by lazy { Regex(""""(hls\d)"\s*:\s*"([^"]+)"""") }
         private val M3U8_REGEX by lazy { Regex("""https[^"]*m3u8[^"]*""") }
         private val FIX_TRACKS_REGEX by lazy { Regex("""(?<!")(file|kind|label)(?!")""") }

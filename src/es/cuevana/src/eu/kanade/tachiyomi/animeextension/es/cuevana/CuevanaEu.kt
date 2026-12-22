@@ -20,7 +20,6 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
-import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -30,7 +29,6 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
-import keiyoushi.utils.catchingFlatMapBlocking
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
@@ -74,6 +72,24 @@ abstract class CuevanaEu :
             "Voe", "StreamTape", "StreamWish", "Filemoon",
             "FileLions", "Vidara",
         )
+
+        // The site's keys, with the names of SERVER_LIST
+        private val SERVER_NAMES = mapOf(
+            "voesx" to "Voe",
+            "voe" to "Voe",
+            "doodstream" to "Doodstream",
+            "streamwish" to "StreamWish",
+            "vidhide" to "FileLions",
+            "filelions" to "FileLions",
+            "filemoon" to "Filemoon",
+            "streamtape" to "StreamTape",
+            "vidara" to "Vidara",
+            "yourupload" to "YourUpload",
+            "okru" to "Okru",
+        )
+
+        // Netu only plays in its own page
+        private val UNSUPPORTED_SERVERS = setOf("netu")
     }
 
     override suspend fun getPopularAnime(page: Int): AnimesPage = client.newCall(GET("$baseUrl/peliculas/estrenos/page/$page", headers)).awaitSuccess().use(::popularParse)
@@ -129,33 +145,43 @@ abstract class CuevanaEu :
         return episodes.reversed()
     }
 
-    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().use(::videoParse).toHosterList()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val videos = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().use(::videosParse)
+            ?: return emptyList()
 
-    private fun videoParse(response: Response): List<Video> {
-        val document = response.asJsoup()
-        val script = document.selectFirst("script:containsData({\"props\":{\"pageProps\":{)")!!.data()
-        val responseJson = json.decodeFromString<AnimeEpisodesList>(script)
-        return if (response.request.url.toString().contains("/episodio/")) {
-            responseJson.props?.pageProps?.episode?.videos?.let(::serverIterator)
-        } else {
-            responseJson.props?.pageProps?.thisMovie?.videos?.let(::serverIterator)
-        } ?: emptyList()
+        return listOf(
+            "[LAT]" to videos.latino,
+            "[CAST]" to videos.spanish,
+            "[ENG]" to videos.english,
+            "[JAP]" to videos.japanese,
+        ).flatMap { (lang, servers) ->
+            servers.mapNotNull { server ->
+                val playerUrl = server.result?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val key = server.cyberlocker.orEmpty().lowercase()
+                if (key in UNSUPPORTED_SERVERS) return@mapNotNull null
+                Hoster(hosterUrl = playerUrl, hosterName = "$lang ${SERVER_NAMES[key] ?: key}".trim())
+            }
+        }
     }
 
-    private fun serverIterator(videos: Videos): List<Video> = listOf(
-        videos.latino to "[LAT]",
-        videos.spanish to "[CAST]",
-        videos.english to "[ENG]",
-        videos.japanese to "[JAP]",
-    ).map { (list, lang) ->
-        list.mapNotNull { it.result } to lang
-    }.flatMap { (list, lang) ->
-        list.catchingFlatMapBlocking { server ->
-            val body = client.newCall(GET(server)).execute().useAsJsoup()
-            val url = body.selectFirst("script:containsData(var message)")?.data()
-                ?.substringAfter("var url = '")?.substringBefore("'") ?: ""
-            loadExtractor(url, lang)
+    private fun videosParse(response: Response): Videos? {
+        val document = response.asJsoup()
+        val script = document.selectFirst("script:containsData({\"props\":{\"pageProps\":{)")!!.data()
+        val pageProps = json.decodeFromString<AnimeEpisodesList>(script).props?.pageProps
+        return if (response.request.url.toString().contains("/episodio/")) {
+            pageProps?.episode?.videos
+        } else {
+            pageProps?.thisMovie?.videos
         }
+    }
+
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = withContext(Dispatchers.IO) {
+        val embedUrl = client.newCall(GET(hoster.hosterUrl, headers)).awaitSuccess().useAsJsoup()
+            .selectFirst("script:containsData(var message)")?.data()
+            ?.substringAfter("var url = '", "")?.substringBefore("'")
+            ?.takeIf(String::isNotEmpty)
+            ?: return@withContext emptyList()
+        loadExtractor(embedUrl, hoster.hosterName.substringBefore(" "))
     }
 
     private suspend fun loadExtractor(url: String, prefix: String = ""): List<Video> {
@@ -214,6 +240,15 @@ abstract class CuevanaEu :
         val url = toHttpUrlOrNull() ?: return this
         if (url.pathSegments.firstOrNull() != "d") return this
         return url.newBuilder().setPathSegment(0, "e").build().toString()
+    }
+
+    override fun List<Hoster>.sortHosters(): List<Hoster> {
+        val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
+        val lang = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
+        return sortedWith(
+            compareByDescending<Hoster> { it.hosterName.startsWith(lang) }
+                .thenByDescending { it.hosterName.contains(server, true) },
+        )
     }
 
     override fun List<Video>.sortVideos(): List<Video> {
