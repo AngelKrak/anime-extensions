@@ -13,6 +13,10 @@ open class SelectFilter(
 ) : AnimeFilter.Select<String>(displayName, vals.map { it.first }.toTypedArray()) {
 
     fun toValue() = vals[state].second
+
+    fun select(value: String) {
+        state = vals.indexOfFirst { it.second == value }
+    }
 }
 
 open class UriPartSelectFilter(
@@ -45,6 +49,11 @@ class DayFilter :
         "Dia de emisión",
         VerAnimesFiltersData.DAYS,
     )
+
+internal const val AIRING = "emision"
+internal const val MOVIES = "peliculas"
+internal const val LATINO = "latino"
+internal const val BY_POPULARITY = "popularidad"
 
 private object VerAnimesFiltersData {
     val GENRES = arrayOf(
@@ -121,13 +130,13 @@ private object VerAnimesFiltersData {
     val CATEGORY = arrayOf(
         Pair("Todos", ""),
         Pair("Donghua", "donghua"),
-        Pair("Latino", "latino"),
+        Pair("Latino", LATINO),
     )
 
     val TYPES = arrayOf(
         Pair("<Seleccionar>", ""),
         Pair("Animes", "animes"),
-        Pair("Películas", "peliculas"),
+        Pair("Películas", MOVIES),
         Pair("Especiales", "especiales"),
         Pair("OVAS", "ovas"),
         Pair("ONAS", "onas"),
@@ -135,7 +144,7 @@ private object VerAnimesFiltersData {
 
     val STATE = arrayOf(
         Pair("<Cualquiera>", ""),
-        Pair("En Emisión", "emision"),
+        Pair("En Emisión", AIRING),
         Pair("Finalizado", "finalizados"),
         Pair("Por Estrenar", "estrenos"),
     )
@@ -153,7 +162,7 @@ private object VerAnimesFiltersData {
     val SORT_BY = arrayOf(
         Pair("Por fecha", ""),
         Pair("Por nombre", "nombre"),
-        Pair("Por popularidad", "popularidad"),
+        Pair("Por popularidad", BY_POPULARITY),
     )
 
     val SORT = arrayOf(
