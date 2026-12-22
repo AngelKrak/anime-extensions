@@ -269,6 +269,8 @@ abstract class AnimeAv1 :
 
     override fun getFilterList(): AnimeFilterList = AnimeAv1Filters.FILTER_LIST
 
+    override fun homeSections() = AnimeAv1Filters.homeSections()
+
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val doc = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().useAsJsoup()
         val script = doc.selectFirst("script:containsData(node_ids)")?.data() ?: return emptyList()

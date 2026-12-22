@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.animeav1
 
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import keiyoushi.source.model.HomeSection
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.firstInstanceOrNull
 
@@ -11,6 +12,10 @@ object AnimeAv1Filters {
             displayName,
             vals.map { it.first }.toTypedArray(),
         ) {
+        fun select(value: String) {
+            state = vals.indexOfFirst { it.second == value }
+        }
+
         fun toQueryPart(name: String) = vals[state].second.takeIf { it.isNotEmpty() }?.let { "&$name=${vals[state].second}" } ?: run { "" }
     }
 
@@ -66,7 +71,25 @@ object AnimeAv1Filters {
         SortFilter(),
     )
 
+    internal fun homeSections() = listOf(
+        homeSection("En emisión", POPULAR) { firstInstance<StateFilter>().select(AIRING) },
+        homeSection("Películas", POPULAR) { firstInstance<TypesFilter>().state.first { it.name == MOVIE }.state = true },
+        homeSection("Mejor calificados", TOP_RATED),
+    )
+
+    private fun homeSection(name: String, order: String, selection: AnimeFilterList.() -> Unit = {}): HomeSection {
+        val filters = FILTER_LIST.apply {
+            firstInstance<SortFilter>().select(order)
+            selection()
+        }
+        return HomeSection(name, filters)
+    }
+
     private const val RECENT_EPISODES = 1
+    private const val MOVIE = "Película"
+    private const val AIRING = "emision"
+    private const val POPULAR = "popular"
+    private const val TOP_RATED = "score"
 
     class SectionFilter : AnimeFilter.Select<String>("Sección", arrayOf("Catálogo", "Episodios recientes"))
     class TypesFilter : CheckBoxFilterList("Tipo", AnimeAv1FiltersData.TYPES.map { CheckBoxVal(it.first, false) })
@@ -77,7 +100,7 @@ object AnimeAv1Filters {
     private object AnimeAv1FiltersData {
         val TYPES = arrayOf(
             Pair("Anime", "tv-anime"),
-            Pair("Película", "pelicula"),
+            Pair(MOVIE, "pelicula"),
             Pair("OVA", "ova"),
             Pair("Especial", "especial"),
         )
@@ -133,15 +156,15 @@ object AnimeAv1Filters {
 
         val STATE = arrayOf(
             Pair("Todos", ""),
-            Pair("En Emisión", "emision"),
+            Pair("En Emisión", AIRING),
             Pair("Finalizado", "finalizado"),
             Pair("Próximamente", "proximamente"),
         )
 
         val SORT = arrayOf(
             Pair("Predeterminado", ""),
-            Pair("Puntuación", "score"),
-            Pair("Populares", "popular"),
+            Pair("Puntuación", TOP_RATED),
+            Pair("Populares", POPULAR),
             Pair("Título", "title"),
             Pair("Últimos agregados", "latest_added"),
             Pair("Últimos estrenos", "latest_released"),
