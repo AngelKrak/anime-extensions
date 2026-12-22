@@ -11,6 +11,10 @@ import keiyoushi.lib.synchrony.Deobfuscator
 import keiyoushi.utils.UrlUtils
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.useAsJsoup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -105,24 +109,15 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                 if (masterUrls.isNotEmpty()) {
                     val subtitleList = playlistUtils.fixSubtitles(extractSubtitles(scriptBody!!))
 
-                    // The player lists the same stream on several CDNs and switches when one stops answering.
-                    // A dead one can answer with an error page, which extractFromHls returns as the bare url.
-                    var bareVideos = emptyList<Video>()
-                    for (masterUrl in masterUrls) {
-                        val videos = runCatching {
-                            cdnPlaylistUtils.extractFromHls(
-                                playlistUrl = masterUrl,
-                                referer = masterUrl.toHttpUrlOrNull()
-                                    ?.let { "${it.scheme}://${it.host}/" }
-                                    ?: "https://${url.toHttpUrl().host}/",
-                                videoNameGen = videoNameGen,
-                                subtitleList = subtitleList,
-                            )
-                        }.getOrDefault(emptyList())
-                        if (videos.any { it.videoUrl != masterUrl }) return videos
-                        bareVideos = bareVideos.ifEmpty { videos }
+                    // Asked all at once, so the dead ones only cost a single timeout.
+                    val videosByCdn = coroutineScope {
+                        masterUrls.map { masterUrl ->
+                            async(Dispatchers.IO) { masterUrl to cdnVideos(masterUrl, url, videoNameGen, subtitleList) }
+                        }.awaitAll()
                     }
-                    return bareVideos
+                    // A dead CDN can answer with an error page, which extractFromHls returns as the bare url.
+                    return videosByCdn.firstOrNull { (masterUrl, videos) -> videos.any { it.videoUrl != masterUrl } }?.second
+                        ?: videosByCdn.firstOrNull { it.second.isNotEmpty() }?.second.orEmpty()
                 }
             } catch (_: Exception) {
                 if (isAbsoluteId) return emptyList()
@@ -132,11 +127,27 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
         return emptyList()
     }
 
-    // The player keeps its playlists under "hls4", "hls3" and "hls2", some relative or not ending in
-    // .m3u8, and plays the first one in that order.
+    private fun cdnVideos(
+        masterUrl: String,
+        url: String,
+        videoNameGen: (String) -> String,
+        subtitleList: List<Track>,
+    ): List<Video> = runCatching {
+        cdnPlaylistUtils.extractFromHls(
+            playlistUrl = masterUrl,
+            referer = masterUrl.toHttpUrlOrNull()
+                ?.let { "${it.scheme}://${it.host}/" }
+                ?: "https://${url.toHttpUrl().host}/",
+            videoNameGen = videoNameGen,
+            subtitleList = subtitleList,
+        )
+    }.getOrDefault(emptyList())
+
+    // The player keeps the same stream under "hls4", "hls3" and "hls2", some relative or not ending in .m3u8.
+    // "hls4" goes last: its segments can be wrapped in BMP images, which players take for a still picture.
     private fun playerSources(script: String, pageUrl: String): List<String> {
         val sources = HLS_SOURCE_REGEX.findAll(script).associate { it.groupValues[1] to it.groupValues[2] }
-        return sources.keys.sortedDescending()
+        return sources.keys.sorted()
             .mapNotNull { key -> UrlUtils.fixUrl(sources.getValue(key), pageUrl) }
             .distinct()
     }
