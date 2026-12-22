@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Drama Dunyam"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
