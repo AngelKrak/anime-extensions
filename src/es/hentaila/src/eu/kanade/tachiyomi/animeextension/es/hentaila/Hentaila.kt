@@ -3,22 +3,21 @@ package eu.kanade.tachiyomi.animeextension.es.hentaila
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
+import aniyomi.lib.mediafireextractor.MediaFireExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.sendvidextractor.SendvidExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
-import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.animeextension.es.hentaila.extractors.FireLoadExtractor
-import eu.kanade.tachiyomi.animeextension.es.hentaila.extractors.MediaFireExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimeUpdateStrategy
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
-import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -28,11 +27,10 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
-import keiyoushi.utils.catchingFlatMapBlocking
 import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.utils.parallelCatchingFlatMapBlocking
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -77,10 +75,27 @@ abstract class Hentaila :
             "BurstCloud",
             "Sendvid",
             "MediaFire",
+            "Mega",
             "FireLoad",
             "VIP",
         )
         private val PREF_SERVER_DEFAULT = SERVER_LIST.first()
+
+        private val PLAYABLE_SERVERS = setOf(
+            "vip",
+            "streamwish",
+            "mp4upload",
+            "voe",
+            "arc",
+            "yupi",
+            "yourupload",
+            "burst",
+            "sendvid",
+            "mediafire",
+            "mega",
+            "fireload",
+            "vidhide",
+        )
     }
 
     override suspend fun getPopularAnime(page: Int): AnimesPage = client.newCall(popularRequest(page)).awaitSuccess().use(::popularParse)
@@ -256,88 +271,63 @@ abstract class Hentaila :
     private val yourUploadExtractor by lazy { YourUploadExtractor(client) }
     private val burstCloudExtractor by lazy { BurstCloudExtractor(client) }
     private val sendvidExtractor by lazy { SendvidExtractor(client, headers) }
-    private val mediaFireExtractor by lazy { MediaFireExtractor(client) }
+    private val mediaFireExtractor by lazy { MediaFireExtractor(client, headers) }
     private val fireLoadExtractor by lazy { FireLoadExtractor(client) }
     private val vidhideExtractor by lazy { VidHideExtractor(client, headers) }
-    private val universalExtractor by lazy { UniversalExtractor(client) }
+    private val megaExtractor by lazy { MegaExtractor(client, headers) }
 
-    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(videoRequest(episode)).awaitSuccess().use(::videosParse).toHosterList()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.newCall(videoRequest(episode)).awaitSuccess().parseAs<HentailaJsonDto>()
+        val servers = document.nodes.flatMap { node ->
+            val data = node?.takeIf { it.uses?.params?.firstOrNull() == "number" }?.data ?: return@flatMap emptyList()
+            val groups = data.firstOrNull()?.jsonObject ?: return@flatMap emptyList()
+            // MediaFire is only listed as a download
+            data.subServers(groups["embeds"]) + data.subServers(groups["downloads"]).filter { it.name.equals("MediaFire", ignoreCase = true) }
+        }
+        return servers.filter { it.name.lowercase() in PLAYABLE_SERVERS }
+            .map { Hoster(hosterUrl = it.url, hosterName = it.name, internalData = it.name.lowercase()) }
+    }
 
     private fun videoRequest(episode: SEpisode): Request {
         val url = "$baseUrl${episode.url}/__data.json"
         return GET(url, headers)
     }
 
-    private fun videosParse(response: Response): List<Video> {
-        val document = response.parseAs<HentailaJsonDto>()
-        val serverList = mutableListOf<VideoData>()
-
-        for (each in document.nodes) {
-            if (each?.uses?.params != null && each.uses.params.firstOrNull() == "number") {
-                val data = each.data ?: continue
-                val result = data.getOrNull(0)?.jsonObject ?: continue
-
-                val embedsCode = result["embeds"]?.jsonPrimitive?.intOrNull ?: continue
-                val embedData = data.getOrNull(embedsCode)?.jsonObject ?: continue
-
-                val subEmbedDataCode = embedData["SUB"]?.jsonPrimitive?.intOrNull ?: continue
-                val subEmbedVideoArray = data.getOrNull(subEmbedDataCode)?.jsonArray ?: continue
-
-                val subEmbedVideoArrayList = subEmbedVideoArray.mapNotNull {
-                    it.jsonPrimitive.intOrNull
-                }
-
-                for (sourceCode in subEmbedVideoArrayList) {
-                    val currentSourceData = data.getOrNull(sourceCode)?.jsonObject ?: continue
-
-                    val serverNameCode = currentSourceData["server"]?.jsonPrimitive?.intOrNull ?: continue
-                    val serverUrlCode = currentSourceData["url"]?.jsonPrimitive?.intOrNull ?: continue
-
-                    val serverName = data.getOrNull(serverNameCode)?.jsonPrimitive?.content ?: continue
-                    val serverUrl = data.getOrNull(serverUrlCode)?.jsonPrimitive?.content ?: continue
-
-                    serverList.add(VideoData(serverName, serverUrl))
-                }
-            }
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+        val url = hoster.hosterUrl
+        return when (hoster.internalData) {
+            "vip" -> listOf(Video(videoUrl = url.replace("/play/", "/m3u8/"), videoTitle = "VIP", headers = headers))
+            "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "StreamWish:$it" })
+            "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, headers = headers)
+            "voe" -> voeExtractor.videosFromUrl(url)
+            "arc" -> listOf(Video(videoUrl = url.substringAfter("#"), videoTitle = "Arc"))
+            "yupi", "yourupload" -> yourUploadExtractor.videoFromUrl(url, headers = headers)
+            "burst" -> burstCloudExtractor.videoFromUrl(url, headers = headers)
+            "sendvid" -> sendvidExtractor.videosFromUrl(url)
+            "mediafire" -> mediaFireExtractor.videosFromUrl(url)
+            "mega" -> megaExtractor.videosFromUrl(url)
+            "fireload" -> fireLoadExtractor.getVideoFromUrl(url)
+            "vidhide" -> vidhideExtractor.videosFromUrl(url)
+            else -> emptyList()
         }
+    }
 
-        return serverList
-            .partition { it.name.lowercase() == "vip" }
-            .let { (vips, others) ->
-                val vipVideos = vips.catchingFlatMapBlocking { vip ->
-                    universalExtractor.videosFromUrl(
-                        vip.url.replace("/play/", "/m3u8/"),
-                        origRequestHeader = headers,
-                        prefix = "VIP",
-                    )
-                }
-                val otherVideos = others.parallelCatchingFlatMapBlocking { each ->
-                    when (each.name.lowercase()) {
-                        "streamwish" -> streamWishExtractor.videosFromUrl(each.url, videoNameGen = { "StreamWish:$it" })
+    override fun List<Hoster>.sortHosters(): List<Hoster> {
+        val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT).orEmpty()
+        return sortedByDescending { it.hosterName.equals(server, ignoreCase = true) }
+    }
 
-                        "mp4upload" -> mp4uploadExtractor.videosFromUrl(each.url, headers = headers, prefix = "Mp4Upload")
+    /** Reads the subtitled servers of a link group; the page data stores every value as an index into this list. */
+    private fun List<JsonElement>.subServers(groupIndex: JsonElement?): List<VideoData> {
+        fun resolve(index: JsonElement?) = index?.jsonPrimitive?.intOrNull?.let(::getOrNull)
 
-                        "voe" -> voeExtractor.videosFromUrl(each.url)
-
-                        "arc" -> listOf(Video(videoUrl = each.url.substringAfter("#"), videoTitle = "Arc"))
-
-                        "yupi", "yourupload" -> yourUploadExtractor.videoFromUrl(each.url, headers = headers)
-
-                        "burst" -> burstCloudExtractor.videoFromUrl(each.url, headers = headers)
-
-                        "sendvid" -> sendvidExtractor.videosFromUrl(each.url)
-
-                        "mediafire" -> mediaFireExtractor.getVideoFromUrl(each.url)
-
-                        "fireload" -> fireLoadExtractor.getVideoFromUrl(each.url)
-
-                        "vidhide" -> vidhideExtractor.videosFromUrl(each.url)
-
-                        else -> emptyList()
-                    }
-                }
-                vipVideos + otherVideos
-            }
+        val servers = resolve(resolve(groupIndex)?.jsonObject?.get("SUB"))?.jsonArray.orEmpty()
+        return servers.mapNotNull { index ->
+            val server = resolve(index)?.jsonObject ?: return@mapNotNull null
+            val name = resolve(server["server"])?.jsonPrimitive?.content ?: return@mapNotNull null
+            val url = resolve(server["url"])?.jsonPrimitive?.content ?: return@mapNotNull null
+            VideoData(name, url)
+        }
     }
 
     override fun List<Video>.sortVideos(): List<Video> {
