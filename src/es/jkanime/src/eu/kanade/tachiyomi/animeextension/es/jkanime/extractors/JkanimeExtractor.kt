@@ -67,15 +67,6 @@ class JkanimeExtractor(
         return listOf(Video(videoUrl = videoUrl, videoTitle = "${prefix}Magi"))
     }
 
-    fun getMediafireFromUrl(url: String, prefix: String = ""): List<Video> {
-        val response = client.newCall(GET(url)).execute()
-        val downloadUrl = response.asJsoup().selectFirst("a#downloadButton")?.attr("href")
-        if (!downloadUrl.isNullOrBlank()) {
-            return listOf(Video(videoUrl = downloadUrl, videoTitle = "${prefix}MediaFire"))
-        }
-        return emptyList()
-    }
-
     @Serializable
     data class NozomiResponse(val file: String? = null)
 }

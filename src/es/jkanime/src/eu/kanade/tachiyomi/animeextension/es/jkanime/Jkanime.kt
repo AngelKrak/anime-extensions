@@ -5,10 +5,13 @@ import android.util.Base64
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
+import aniyomi.lib.mediafireextractor.MediaFireExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
+import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
@@ -18,7 +21,6 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
-import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -31,10 +33,10 @@ import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.bodyString
-import keiyoushi.utils.catchingFlatMapBlocking
 import keiyoushi.utils.delegate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
+import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
 import okhttp3.Headers
@@ -122,12 +124,16 @@ abstract class Jkanime :
             "DoodStream",
             "VidHide",
             "Mediafire",
+            "Mega",
             "Desuka",
             "Nozomi",
             "Desu",
             "Magi",
         )
         private val PREF_SERVER_DEFAULT = SERVER_LIST.first()
+
+        // 1Fichier only offers downloads after a waiting time, and the SaveFiles links are expired
+        private val UNPLAYABLE_SERVERS = setOf("1fichier", "savefiles")
 
         private const val PREF_EPISODES_INFO = "pref_episodes_info"
         private val EPISODES_INFO = mapOf(
@@ -403,13 +409,14 @@ abstract class Jkanime :
             val regex = Regex("""var servers\s*=\s*(\[.*]);""", RegexOption.UNIX_LINES)
             regex.find(scriptServers)?.groupValues?.get(1)
         }?.parseAs<Array<JsLinks>>()?.map {
-            Triple(String(Base64.decode(it.remote, Base64.DEFAULT)), it.lang.getLang(), it.server ?: "")
+            Triple(String(Base64.decode(it.remote, Base64.DEFAULT)).trim(), it.lang.getLang(), it.server ?: "")
         } ?: emptyList()
 
-        val htmlLinks = document.select("div.bg-servers a").map {
+        // The site hides the players that don't work for the episode
+        val htmlLinks = document.select("div.bg-servers a:not([style*=display:none])").map {
             val serverId = it.attr("data-id")
             val lang = it.attr("class").substringAfter("lg_").substringBefore(" ").toIntOrNull()?.getLang() ?: ""
-            val name = it.text().ifBlank { "" } ?: ""
+            val name = it.text()
             val url = scriptServers
                 .substringAfter("video[$serverId] = '<iframe class=\"player_conte\" src=\"")
                 .substringBefore("\"")
@@ -433,50 +440,51 @@ abstract class Jkanime :
 
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
+    private val megaExtractor by lazy { MegaExtractor(client, headers) }
+    private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
+    private val mediaFireExtractor by lazy { MediaFireExtractor(client, headers) }
     private val jkanimeExtractor by lazy { JkanimeExtractor(client, baseUrl) }
     private val universalExtractor by lazy { UniversalExtractor(client) }
 
-    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(videoRequest(episode)).awaitSuccess().use(::videosParse).toHosterList()
-
-    private fun videoRequest(episode: SEpisode) = GET(baseUrl + episode.url, headers)
-
-    private fun videosParse(response: Response): List<Video> {
-        val document = response.asJsoup()
-        return getVideoLinks(document).catchingFlatMapBlocking { (url, lang, name) ->
-            val matched = serverMatching.firstOrNull { (_, names) -> names.any { it.lowercase() in url.lowercase() } }?.first ?: name.lowercase()
-            when (matched) {
-                // "mega" -> emptyList() // Skip mega server
-                "okru" -> okruExtractor.videosFromUrl(url, lang)
-
-                "voe" -> voeExtractor.videosFromUrl(url, "$lang ")
-
-                "filemoon" -> filemoonExtractor.videosFromUrl(url, prefix = "$lang Filemoon:")
-
-                "streamtape" -> streamTapeExtractor.videosFromUrl(url, quality = "$lang StreamTape")
-
-                "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, prefix = "$lang ", headers = headers)
-
-                "mixdrop" -> mixDropExtractor.videoFromUrl(url, prefix = "$lang ")
-
-                // Removed StreamWish extractor because it is causing timeout errors and significantly increasing load times.
-                // "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$lang StreamWish:$it" }) // Use UniversalExtractor
-                "doostream" -> doodExtractor.videosFromUrl(url.replace("d-s.io", "dsvplay.com"), "$lang ${name.ifBlank { "Doodstream" }}")
-
-                "vidhide" -> vidHideExtractor.videosFromUrl(url, videoNameGen = { "$lang - VidHide:$it" })
-
-                "mediafire" -> jkanimeExtractor.getMediafireFromUrl(url, "$lang ")
-
-                "desuka" -> jkanimeExtractor.getDesukaFromUrl(url, "$lang ")
-
-                "nozomi" -> jkanimeExtractor.getNozomiFromUrl(url, "$lang ")
-
-                "desu" -> jkanimeExtractor.getDesuFromUrl(url, "$lang ")
-
-                "magi" -> jkanimeExtractor.getMagiFromUrl(url, "$lang ")
-
-                else -> universalExtractor.videosFromUrl(url, headers, prefix = "$lang $name")
-            }
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().useAsJsoup()
+        return getVideoLinks(document).mapNotNull { (url, lang, name) ->
+            val server = serverMatching.firstOrNull { (_, names) -> names.any { it.lowercase() in url.lowercase() } }?.first ?: name.lowercase()
+            if (server in UNPLAYABLE_SERVERS) return@mapNotNull null
+            Hoster(hosterUrl = url, hosterName = "$lang ${name.ifBlank { server }}".trim(), internalData = "$server|$lang")
         }
+    }
+
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+        val url = hoster.hosterUrl
+        val (server, lang) = hoster.internalData.split("|")
+        return when (server) {
+            "okru" -> okruExtractor.videosFromUrl(url, lang)
+            "voe" -> voeExtractor.videosFromUrl(url, "$lang ")
+            "filemoon" -> filemoonExtractor.videosFromUrl(url, prefix = "$lang Filemoon:")
+            "streamtape" -> streamTapeExtractor.videosFromUrl(url, quality = "$lang StreamTape")
+            "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, prefix = "$lang ", headers = headers)
+            "mixdrop" -> mixDropExtractor.videoFromUrl(url, prefix = "$lang ")
+            "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$lang StreamWish:$it" })
+            "doodstream" -> doodExtractor.videosFromUrl(url.replace("d-s.io", "dsvplay.com"), "$lang Doodstream")
+            "vidhide" -> vidHideExtractor.videosFromUrl(url, videoNameGen = { "$lang - VidHide:$it" })
+            "mediafire" -> mediaFireExtractor.videosFromUrl(url, "$lang ")
+            "mega" -> megaExtractor.videosFromUrl(url, "$lang ")
+            "desuka" -> jkanimeExtractor.getDesukaFromUrl(url, "$lang ")
+            "nozomi" -> jkanimeExtractor.getNozomiFromUrl(url, "$lang ")
+            "desu" -> jkanimeExtractor.getDesuFromUrl(url, "$lang ")
+            "magi" -> jkanimeExtractor.getMagiFromUrl(url, "$lang ")
+            else -> universalExtractor.videosFromUrl(url, headers, prefix = hoster.hosterName)
+        }
+    }
+
+    override fun List<Hoster>.sortHosters(): List<Hoster> {
+        val server = preferences.serverPref
+        val lang = preferences.langPref
+        return sortedWith(
+            compareByDescending<Hoster> { it.hosterName.startsWith(lang) }
+                .thenByDescending { it.hosterName.contains(server, ignoreCase = true) },
+        )
     }
 
     private val serverMatching = listOf(
@@ -486,7 +494,7 @@ abstract class Jkanime :
         "streamtape" to listOf("streamtape", "stp", "stape", "shavetape"),
         "mixdrop" to listOf("mixdrop", "mxdrop", "mdbekjwqa"),
         "streamwish" to listOf("sfastwish", "wishembed", "streamwish", "strwish", "wish", "Kswplayer", "Swhoi", "Multimovies", "Uqloads", "neko-stream", "swdyu", "iplayerhls", "streamgg"),
-        "doostream" to listOf("d-s.io", "dsvplay"),
+        "doodstream" to listOf("d-s.io", "dsvplay"),
         "desuka" to listOf("stream/jkmedia"),
         "nozomi" to listOf("jkplayer/um2?", "um2.php", "nozomi"),
         "desu" to listOf("jkplayer/um?", "um.php"),
