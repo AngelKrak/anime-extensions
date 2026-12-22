@@ -3,9 +3,15 @@ package eu.kanade.tachiyomi.animeextension.es.nartodrama
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.source.model.HomeSection
+import keiyoushi.utils.firstInstance
 
 open class OptionFilter(displayName: String, private val options: Array<Pair<String, String>>) : AnimeFilter.Select<String>(displayName, options.map { it.first }.toTypedArray()) {
     val value get() = options[state].second
+
+    fun select(value: String) {
+        state = options.indexOfFirst { it.second == value }
+    }
 }
 
 class SectionFilter(intl: Intl) : OptionFilter(intl["filter_section"], sections(intl))
@@ -22,13 +28,22 @@ fun filterList(intl: Intl) = AnimeFilterList(
 )
 
 const val POPULAR_PATH = "/?sort=popular"
+private const val FEATURED_PATH = "/featured"
+private const val MOVIES_SERIES_PATH = "/?type=movie-series"
+private const val ANIME_PATH = "/?type=anime"
+
+fun homeSections(intl: Intl) = listOf(
+    "section_featured" to FEATURED_PATH,
+    "section_movies_series" to MOVIES_SERIES_PATH,
+    "section_anime" to ANIME_PATH,
+).map { (name, path) -> HomeSection(intl[name], filterList(intl).apply { firstInstance<SectionFilter>().select(path) }) }
 
 private fun sections(intl: Intl) = arrayOf(
     intl["section_popular"] to POPULAR_PATH,
-    intl["section_featured"] to "/featured",
+    intl["section_featured"] to FEATURED_PATH,
     intl["section_all"] to "/",
-    intl["section_movies_series"] to "/?type=movie-series",
-    intl["section_anime"] to "/?type=anime",
+    intl["section_movies_series"] to MOVIES_SERIES_PATH,
+    intl["section_anime"] to ANIME_PATH,
 )
 
 private val PROVIDERS = arrayOf(
