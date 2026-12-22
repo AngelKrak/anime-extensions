@@ -68,7 +68,7 @@ abstract class NartoDrama : AniSource() {
     }
 
     // The server answers 502 to some pages when lang isn't the first parameter.
-    private fun siteUrl(path: String) = "$baseUrl${path.substringBefore('?')}?lang=$LANG".toHttpUrl().newBuilder().withQueryOf(path)
+    private fun siteUrl(path: String, language: String = LANG) = "$baseUrl${path.substringBefore('?')}?lang=$language".toHttpUrl().newBuilder().withQueryOf(path)
 
     override suspend fun getPopularAnime(page: Int): AnimesPage = catalog(siteUrl(POPULAR_PATH), page)
 
@@ -110,10 +110,13 @@ abstract class NartoDrama : AniSource() {
     }
 
     private suspend fun providerCatalog(provider: String, page: Int): AnimesPage {
-        val url = siteUrl("/home/providers/sections")
-            .addQueryParameter("provider", provider)
-            .addQueryParameter("target_lang", LANG)
-        val firstPage = providerSections(url.build())
+        var url = providerUrl(provider, LANG)
+        var firstPage = providerSections(url.build())
+        // Some platforms have nothing in Spanish, but their English titles open and play the same way.
+        if (firstPage.all { it.items.isEmpty() }) {
+            url = providerUrl(provider, FALLBACK_LANG)
+            firstPage = providerSections(url.build())
+        }
         if (page == 1) return AnimesPage(firstPage.toAnimes(), firstPage.any { it.items.isNotEmpty() })
 
         // Each provider tab pages on its own, keyed by an id only the first page reveals.
@@ -123,6 +126,10 @@ abstract class NartoDrama : AniSource() {
         val animes = providerSections(url.build()).toAnimes().filter { it.url !in knownUrls }
         return AnimesPage(animes, animes.isNotEmpty())
     }
+
+    private fun providerUrl(provider: String, language: String) = siteUrl("/home/providers/sections", language)
+        .addQueryParameter("provider", provider)
+        .addQueryParameter("target_lang", language)
 
     private fun List<ProviderSectionDto>.toAnimes() = flatMap { it.items }.map { it.toSAnime() }.distinctBy { it.url }
 
@@ -247,6 +254,7 @@ abstract class NartoDrama : AniSource() {
 
     companion object {
         private const val LANG = "es-ES"
+        private const val FALLBACK_LANG = "en-US"
         private const val BROWSER_CHECK_PEEK = 2048L
         private const val COOKIE_CHECK_NAME = "nd_ck"
         private const val SEARCH_PAGE_SIZE = 24
