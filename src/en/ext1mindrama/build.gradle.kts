@@ -6,14 +6,18 @@ plugins {
 
 yuzono {
     name = "1MinDrama"
-    className = "Onemindrama"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "en"
         baseUrl = "https://1mindrama.net"
+    }
+
+    deeplink {
+        path("/movie-detail/..*")
+        path("/watching/..*")
     }
 }
 

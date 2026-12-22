@@ -6,13 +6,18 @@ plugins {
 
 yuzono {
     name = "ZinkMovies"
-    className = "ZinkMovies"
-    versionCode = 10
-    contentWarning = ContentWarning.SAFE
+    versionCode = 11
+    contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://new4.zinkcloud.net"
+        baseUrl {
+            custom("https://new3.zinkmovies.casa")
+        }
     }
+}
+
+dependencies {
+    implementation(project(":lib:pixeldrainextractor"))
 }

@@ -143,7 +143,7 @@ class AniLab : Source() {
     }
 
     private val metadataFetcher by lazy {
-        EpisodeMetadataFetcher(client, json)
+        EpisodeMetadataFetcher(client)
     }
 
     private val serverCache by lazy { LruCache<String, List<ServerItemDto>>(SERVER_CACHE_SIZE) }
@@ -346,9 +346,8 @@ class AniLab : Source() {
 
         return runCatching {
             val metadataMap = metadataFetcher.fetch(
-                malId = "",
+                malId = null,
                 animeTitle = resolvedTitle,
-                fallbackThumbnailUrl = anime.thumbnail_url,
             )
             if (metadataMap.isEmpty()) return episodes
 
@@ -357,9 +356,10 @@ class AniLab : Source() {
                 val altNum = Regex("""#(\d+)""").find(episode.name)?.groupValues?.get(1)?.toIntOrNull()
                 val meta = metadataMap[num] ?: (altNum?.let { metadataMap[it] }) ?: return@map episode
 
+                val thumbnail = meta.thumbnailUrl ?: anime.thumbnail_url
                 episode.apply {
-                    if (loadThumbnails && !meta.thumbnailUrl.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
-                        preview_url = meta.thumbnailUrl
+                    if (loadThumbnails && !thumbnail.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
+                        preview_url = thumbnail
                     }
                     if (loadDescriptions && !meta.description.isNullOrEmpty()) {
                         summary = meta.description

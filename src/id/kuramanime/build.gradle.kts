@@ -6,9 +6,9 @@ plugins {
 
 yuzono {
     name = "Kuramanime"
-    versionCode = 30
+    versionCode = 31
     contentWarning = ContentWarning.SAFE
-    libVersion = "14"
+    libVersion = "16"
 
     source {
         lang = "id"

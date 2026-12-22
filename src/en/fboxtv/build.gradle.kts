@@ -6,18 +6,19 @@ plugins {
 
 yuzono {
     name = "FboxTV"
-    className = "Fboxtv"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://moviesapi.to"
+        baseUrl {
+            custom("https://fboxtv.bz")
+        }
     }
 }
 
 dependencies {
-    implementation(project(":lib:playlistutils"))
+    implementation(project(":lib:hlsdash"))
     implementation(project(":lib:universalextractor"))
 }

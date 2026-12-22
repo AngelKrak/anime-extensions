@@ -6,14 +6,19 @@ plugins {
 
 yuzono {
     name = "Pornhub"
-    className = "Pornhub"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://www.pornhub.com"
+        baseUrl {
+            mirrors("https://www.pornhub.com", "https://www.pornhub.org")
+        }
+    }
+
+    deeplink {
+        path("/view_video\\.php.*")
     }
 }
 

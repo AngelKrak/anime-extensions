@@ -6,24 +6,18 @@ plugins {
 
 yuzono {
     name = "Vegamovies"
-    className = "Vegamovies"
-    versionCode = 39
+    versionCode = 40
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://vegamovies16.co.in"
+        baseUrl {
+            custom("https://vegamovies31.co.in")
+        }
     }
 }
 
 dependencies {
-    implementation(project(":lib:synchrony"))
-    implementation(project(":lib:cloudflareinterceptor"))
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:doodextractor"))
-    implementation(project(":lib:filemoonextractor"))
-    implementation(project(":lib:streamtapeextractor"))
-    implementation(project(":lib:streamwishextractor"))
-    implementation(project(":lib:unpacker"))
 }

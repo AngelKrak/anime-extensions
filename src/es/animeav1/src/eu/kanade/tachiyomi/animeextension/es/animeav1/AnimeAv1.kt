@@ -21,9 +21,11 @@ import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.source.AniSource
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addSwitchPreference
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parallelCatchingMapNotNull
@@ -31,19 +33,19 @@ import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonString
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
+import org.jsoup.nodes.Document
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
 @Source
 abstract class AnimeAv1 :
-    AnimeHttpSource(),
+    AniSource(),
     ConfigurableAnimeSource {
 
     override val supportsLatest = true
@@ -105,8 +107,21 @@ abstract class AnimeAv1 :
         }
     }
 
-    override fun animeDetailsParse(response: Response): SAnime {
-        val doc = response.useAsJsoup()
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate {
+        if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
+        val document = client.newCall(GET(baseUrl + anime.url, headers)).awaitSuccess().useAsJsoup()
+        return SAnimeUpdate(
+            anime = if (fetchDetails) detailsParse(document).apply { url = anime.url } else anime,
+            episodes = if (fetchEpisodes) episodesParse(document) else episodes,
+        )
+    }
+
+    private fun detailsParse(doc: Document): SAnime {
         val animeDetails = SAnime.create().apply {
             doc.selectFirst("h1.line-clamp-2")?.text()?.let { title = it }
             description = doc.selectFirst(".entry > p")?.text()
@@ -122,9 +137,11 @@ abstract class AnimeAv1 :
         return animeDetails
     }
 
-    override fun popularAnimeRequest(page: Int) = GET("$baseUrl/catalogo?order=popular&page=$page", headers)
+    private fun popularRequest(page: Int) = GET("$baseUrl/catalogo?order=popular&page=$page", headers)
 
-    override fun popularAnimeParse(response: Response): AnimesPage {
+    override suspend fun getPopularAnime(page: Int): AnimesPage = client.newCall(popularRequest(page)).awaitSuccess().use(::popularParse)
+
+    private fun popularParse(response: Response): AnimesPage {
         val document = response.useAsJsoup()
         val elements = document.select("article[class*=\"group/item\"]")
         val nextPage = document.select(".pointer-events-none:not([class*=\"max-sm:hidden\"]) ~ a").any()
@@ -142,24 +159,30 @@ abstract class AnimeAv1 :
         return AnimesPage(animeList, nextPage)
     }
 
-    override fun latestUpdatesRequest(page: Int) = GET("$baseUrl/catalogo?order=latest_released&page=$page", headers)
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = client
+        .newCall(GET("$baseUrl/catalogo?order=latest_released&page=$page", headers))
+        .awaitSuccess()
+        .use(::popularParse)
 
-    override fun latestUpdatesParse(response: Response) = popularAnimeParse(response)
+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage = client
+        .newCall(searchRequest(page, query, filters))
+        .awaitSuccess()
+        .use(::searchParse)
 
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
+    private fun searchRequest(page: Int, query: String, filters: AnimeFilterList): Request {
         val params = AnimeAv1Filters.getSearchParameters(filters)
         return when {
             query.isNotBlank() -> GET("$baseUrl/catalogo?search=$query&page=$page", headers)
             AnimeAv1Filters.isRecentEpisodes(filters) -> GET(baseUrl, headers)
             params.filter.isNotBlank() -> GET("$baseUrl/catalogo${params.getQuery().run { if (isNotBlank()) "$this&page=$page" else this }}", headers)
-            else -> popularAnimeRequest(page)
+            else -> popularRequest(page)
         }
     }
 
-    override fun searchAnimeParse(response: Response): AnimesPage = if (response.request.url.encodedPath == "/") {
+    private fun searchParse(response: Response): AnimesPage = if (response.request.url.encodedPath == "/") {
         recentEpisodesParse(response)
     } else {
-        popularAnimeParse(response)
+        popularParse(response)
     }
 
     // The home page lists the latest episodes, several of them can belong to the same anime.
@@ -178,8 +201,7 @@ abstract class AnimeAv1 :
         return AnimesPage(animeList, false)
     }
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
-        val doc = response.useAsJsoup()
+    private suspend fun episodesParse(doc: Document): List<SEpisode> {
         val script = doc.selectFirst("script:containsData(node_ids)")?.data().orEmpty()
         val baseUrl = doc.location().substringBefore("?").substringBefore("#")
         val episodes = EPISODE_LIST_REGEX.find(script)?.let {
@@ -201,17 +223,15 @@ abstract class AnimeAv1 :
 
     // The anime page only lists episode numbers; the upload date is on each episode page, so it is
     // only fetched for the newest episodes.
-    private fun setEpisodeDates(episodes: List<SEpisode>) {
-        val dates = runBlocking {
-            episodes.parallelCatchingMapNotNull { episode ->
-                val script = client.newCall(GET(baseUrl + episode.url, headers)).execute()
-                    .useAsJsoup()
-                    .selectFirst("script:containsData(node_ids)")?.data()
-                    ?: return@parallelCatchingMapNotNull null
-                val episodeData = script.substringAfter("episode:{", "")
-                val date = PUBLISHED_AT_REGEX.find(episodeData) ?: CREATED_AT_REGEX.find(episodeData)
-                date?.let { episode to it.groupValues[1] }
-            }
+    private suspend fun setEpisodeDates(episodes: List<SEpisode>) {
+        val dates = episodes.parallelCatchingMapNotNull { episode ->
+            val script = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess()
+                .useAsJsoup()
+                .selectFirst("script:containsData(node_ids)")?.data()
+                ?: return@parallelCatchingMapNotNull null
+            val episodeData = script.substringAfter("episode:{", "")
+            val date = PUBLISHED_AT_REGEX.find(episodeData) ?: CREATED_AT_REGEX.find(episodeData)
+            date?.let { episode to it.groupValues[1] }
         }
         dates.forEach { (episode, date) ->
             parseDate(date).takeIf { it != 0L }?.let { episode.date_upload = it }
@@ -247,12 +267,10 @@ abstract class AnimeAv1 :
         return DATE_FORMAT.tryParse(normalized)
     }
 
-    override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException()
-
     override fun getFilterList(): AnimeFilterList = AnimeAv1Filters.FILTER_LIST
 
-    override fun hosterListParse(response: Response): List<Hoster> {
-        val doc = response.useAsJsoup()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val doc = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().useAsJsoup()
         val script = doc.selectFirst("script:containsData(node_ids)")?.data() ?: return emptyList()
 
         val embeds = script.substringAfter("embeds:", "").substringBefore("downloads:")
@@ -290,7 +308,7 @@ abstract class AnimeAv1 :
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val data = hoster.internalData.parseAs<HosterData>()
         return serverVideoResolver(hoster.hosterUrl, data.language, data.server).sortVideos()
     }

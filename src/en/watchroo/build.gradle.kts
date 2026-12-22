@@ -6,8 +6,7 @@ plugins {
 
 yuzono {
     name = "Watchroo"
-    className = "Watchroo"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -15,8 +14,10 @@ yuzono {
         lang = "en"
         baseUrl = "https://watchroo.com"
     }
-}
 
-dependencies {
-    implementation(project(":lib:playlistutils"))
+    deeplink {
+        path("/movie/..*")
+        path("/tv/..*")
+        path("/player")
+    }
 }

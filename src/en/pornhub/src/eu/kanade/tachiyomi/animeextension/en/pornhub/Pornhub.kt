@@ -2,805 +2,384 @@ package eu.kanade.tachiyomi.animeextension.en.pornhub
 
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.playlistutils.PlaylistUtils
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.AnimeUpdateStrategy
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
+import eu.kanade.tachiyomi.animesource.model.Hoster
+import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.interceptor.rateLimit
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.util.asJsoup
-import extensions.utils.Source
+import keiyoushi.annotation.Source
+import keiyoushi.network.addCookie
+import keiyoushi.network.get
+import keiyoushi.network.rateLimit
+import keiyoushi.source.AniSource
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
+import keiyoushi.utils.firstInstanceOrNull
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
-import keiyoushi.utils.tryParse
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import okhttp3.Cookie
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
+import java.net.InetAddress
 import kotlin.time.Duration.Companion.seconds
 
-class Pornhub : Source() {
-
-    override val name = "Pornhub"
-
-    private val customUrlPref by lazy {
-        CustomUrlPreferences(
-            preferences = preferences,
-            defaultUrl = PREF_BASE_URL_DEFAULT,
-            title = "Override Base URL",
-            dialogMessage = "Enter custom domain or mirror (e.g., https://www.pornhub.com or https://www.pornhub.org):",
-        )
-    }
-
-    override val baseUrl: String
-        get() = customUrlPref.baseUrl
-
-    override val lang = "en"
+@Source
+abstract class Pornhub :
+    AniSource(),
+    ConfigurableAnimeSource {
 
     override val supportsLatest = true
 
-    override val client: OkHttpClient by lazy {
-        network.client.newBuilder()
-            .retryOnConnectionFailure(true)
-            .rateLimit(permits = 5, period = 1.seconds)
-            .addInterceptor { chain ->
-                val request = chain.request()
-                val response = chain.proceed(request)
-                val path = request.url.encodedPath
-                val isSearchOrListing = path.contains("/search") ||
-                    path.endsWith("/videos") ||
-                    path.endsWith("/videos/public") ||
-                    path == "/video" ||
-                    path == "/transgender" ||
-                    path == "/gay/video"
-                if (response.code == 404 && isSearchOrListing) {
-                    // Pornhub returns HTTP 404 for search queries with 0 results or past last page
-                    response.newBuilder()
-                        .code(200)
-                        .message("OK")
-                        .build()
-                } else {
-                    response
-                }
-            }
-            .build()
-    }
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(permits = 5, period = 1.seconds)
+        .addCookie(
+            listOf(
+                "accessAgeDisclaimerPH" to "1",
+                "hasVisited" to "1",
+                "age_verified" to "1",
+                "platform" to "pc",
+            ),
+        )
 
-    private val playlistUtils by lazy { PlaylistUtils(client, headers) }
-
-    private val jsonHelper = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-        coerceInputValues = true
-    }
-
-    private val scope = CoroutineScope(Dispatchers.IO)
-
-    @Volatile
-    private var dynamicCategories: List<Pair<String, String>> = emptyList()
-
-    init {
-        loadSavedCategories()
-        scope.launch { fetchDynamicCategories(force = false) }
-    }
-
+    // The thumbnail CDN answers 403 without a site Referer; either mirror is accepted
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
         .add("Referer", "$baseUrl/")
-        .add("Cookie", "accessAgeDisclaimerPH=1; hasVisited=1; age_verified=1; platform=pc")
 
-    // ============================= Popular Videos =============================
+    // Built per request so the Referer follows the selected mirror.
+    private val docHeaders: Headers
+        get() = headers.newBuilder().set("Referer", "$baseUrl/").build()
 
-    override fun popularAnimeRequest(page: Int): Request = if (page == 1) {
-        GET("$baseUrl/", headers)
-    } else {
-        GET("$baseUrl/video?o=ht&page=$page", headers)
+    private val preferences by getPreferencesLazy()
+    private val playlistUtils by lazy { PlaylistUtils(client) }
+
+    // ============================== Popular ===============================
+
+    override suspend fun getPopularAnime(page: Int): AnimesPage = getVideoListPage("$baseUrl/video?o=ht&page=$page".toHttpUrl())
+
+    // ============================== Latest ================================
+
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = getVideoListPage("$baseUrl/video?o=cm&page=$page".toHttpUrl())
+
+    private suspend fun getVideoListPage(url: HttpUrl): AnimesPage {
+        val document = client.get(url, docHeaders).use { it.asJsoup() }
+        return AnimesPage(parseVideoCards(document), hasNextPage(document))
     }
 
-    override fun popularAnimeParse(response: Response): AnimesPage {
-        val document = response.asJsoup()
+    // ============================== Search ================================
 
-        // Prioritize dynamic "Recommended for You" section if present on homepage
-        val recommendedSection = document.select(
-            "div#recommendedVideosBox li.pcVideoListItem, " +
-                "ul#recommendedVideos li, " +
-                "div.recommendedVideos li, " +
-                "section.recommendedVideos li, " +
-                "div.videoSectionWrapper:has(h2:matches((?i)recommended)) ul.videos li, " +
-                "#frontPage ul.videos li",
-        )
-
-        val elements = if (recommendedSection.isNotEmpty()) {
-            recommendedSection
-        } else {
-            document.select(
-                "li.pcVideoListItem[data-video-vkey], " +
-                    "li[data-video-id][data-video-vkey], " +
-                    "li.pcVideoListItem, " +
-                    "li.videoBox, " +
-                    "li.js-popvideoblock, " +
-                    "ul#videoSearchResult li, " +
-                    "#searchVideos li",
-            )
+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
+        val queryUrl = query.trim().toHttpUrlOrNull()
+        if (queryUrl != null) {
+            val siteHost = baseUrl.toHttpUrl().host.substringAfter("www.").substringBeforeLast(".")
+            if (queryUrl.host.substringAfter("www.").substringBeforeLast(".") != siteHost) throw Exception("Unsupported url")
+            val viewKey = queryUrl.queryParameter("viewkey")
+                ?.takeIf { queryUrl.encodedPath == "/view_video.php" }
+                ?: throw Exception("Unsupported url")
+            val path = "/view_video.php?viewkey=$viewKey"
+            val anime = fetchAnimeUpdate(SAnime.create().apply { url = path }, emptyList(), fetchDetails = true, fetchEpisodes = false).anime
+            return AnimesPage(listOf(anime), false)
         }
 
-        val animeList = parseVideoCards(elements)
-        val hasNextPage = hasNextPage(document)
-
-        return AnimesPage(animeList, hasNextPage)
-    }
-
-    // ============================= Latest Updates =============================
-
-    override fun latestUpdatesRequest(page: Int): Request = GET(
-        "$baseUrl/video?o=mr&page=$page",
-        headers,
-    )
-
-    override fun latestUpdatesParse(response: Response): AnimesPage {
-        val document = response.asJsoup()
-
-        // Strip out the static recommended/promoted containers on /video?o=mr
-        document.select(
-            "div#recommendedVideosBox, " +
-                "div.recommendedVideos, " +
-                "section.recommendedVideos, " +
-                "div.videoSectionWrapper:has(h2:matches((?i)recommended)), " +
-                "div.featured-video",
-        ).remove()
-
-        val elements = document.select(
-            "li.pcVideoListItem[data-video-vkey], " +
-                "li[data-video-id][data-video-vkey], " +
-                "li.pcVideoListItem, " +
-                "li.videoBox, " +
-                "li.js-popvideoblock, " +
-                "ul#videoSearchResult li, " +
-                "#searchVideos li",
-        )
-
-        val animeList = parseVideoCards(elements)
-        val hasNextPage = hasNextPage(document)
-
-        return AnimesPage(animeList, hasNextPage)
-    }
-
-    private fun parseVideoCards(elements: Iterable<Element>): List<SAnime> = elements.mapNotNull { element ->
-        val linkElement = element.selectFirst("a[href*=/view_video.php]")
-            ?: element.selectFirst("a[href*=\"viewkey=\"]")
-            ?: return@mapNotNull null
-
-        val imageElement = element.selectFirst("img")
-
-        // Prioritize title elements specifically tied to the video, never uploader/model links
-        val titleLink = element.selectFirst(
-            ".vidTitleWrapper a[href*=/view_video.php], " +
-                ".vidTitleWrapper a[href*=\"viewkey=\"], " +
-                "span.title a[href*=/view_video.php], " +
-                "span.title a[href*=\"viewkey=\"], " +
-                "a.thumbnailTitle[href*=/view_video.php], " +
-                "a.thumbnailTitle[href*=\"viewkey=\"], " +
-                ".vidTitleWrapper a, " +
-                "span.title a, " +
-                "a.thumbnailTitle",
-        )
-
-        val videoTitleAttrLink = element.selectFirst(
-            "a[href*=/view_video.php][title], a[href*=\"viewkey=\"][title]",
-        )
-
-        val title = titleLink?.attr("title")?.takeIf { it.isNotBlank() }
-            ?: titleLink?.text()?.takeIf { it.isNotBlank() }
-            ?: videoTitleAttrLink?.attr("title")?.takeIf { it.isNotBlank() }
-            ?: imageElement?.attr("alt")?.takeIf { it.isNotBlank() }
-            ?: imageElement?.attr("title")?.takeIf { it.isNotBlank() }
-            ?: linkElement.attr("title").takeIf { it.isNotBlank() }
-            ?: linkElement.text().takeIf { it.isNotBlank() }
-            ?: return@mapNotNull null
-
-        SAnime.create().apply {
-            setUrlWithoutDomain(linkElement.absUrl("href"))
-            this.title = title.trim()
-            thumbnail_url = imageElement?.let(::extractListingThumbnail)
-        }
-    }.distinctBy { it.url }
-
-    private fun hasNextPage(document: Document): Boolean = document.selectFirst(
-        "div.page_next a[href], li.page_next a[href], a.page_next[href], a.next[href], ul.pagination li.next a, a[rel=next], .paginationWrapper .next a",
-    ) != null
-
-    // ============================= Search =============================
-
-    override fun searchAnimeRequest(
-        page: Int,
-        query: String,
-        filters: AnimeFilterList,
-    ): Request {
-        val filterData = PornhubFilters.getFilterData(filters)
-
-        if (filterData.reloadCategories) {
-            scope.launch { fetchDynamicCategories(force = true) }
+        val sort = filters.firstInstanceOrNull<SortFilter>()?.selectedValue.orEmpty()
+        val orientation = filters.firstInstanceOrNull<OrientationFilter>()?.selectedValue.orEmpty()
+        val hdOnly = filters.firstInstanceOrNull<QualityFilter>()?.selectedValue.orEmpty()
+        val duration = filters.firstInstanceOrNull<DurationFilter>()
+        val production = filters.firstInstanceOrNull<ProductionFilter>()?.selectedValue.orEmpty()
+        // Category ids are the straight ones; the transgender section is itself a category
+        val category = when (orientation) {
+            "" -> filters.firstInstanceOrNull<CategoryFilter>()?.selectedValue.orEmpty()
+            "transgender" -> TRANSGENDER_CATEGORY
+            else -> ""
         }
 
-        val trimmedQuery = query.trim()
-        val isExplicitUserSearch = filterData.username.isNotBlank() ||
-            (filterData.searchType in listOf("user", "model", "pornstar", "channel") && trimmedQuery.isNotBlank()) ||
-            trimmedQuery.startsWith("user:", ignoreCase = true) ||
-            trimmedQuery.startsWith("model:", ignoreCase = true) ||
-            trimmedQuery.startsWith("pornstar:", ignoreCase = true) ||
-            trimmedQuery.startsWith("channel:", ignoreCase = true)
-
-        if (isExplicitUserSearch) {
-            val rawUsername = when {
-                filterData.username.isNotBlank() -> filterData.username
-                trimmedQuery.contains(':') -> trimmedQuery.substringAfter(':').trim()
-                else -> trimmedQuery
-            }
-            val username = rawUsername.trim().lowercase().replace(' ', '-')
-
-            val targetType = when {
-                trimmedQuery.startsWith("model:", ignoreCase = true) -> "model"
-                trimmedQuery.startsWith("pornstar:", ignoreCase = true) -> "pornstar"
-                trimmedQuery.startsWith("channel:", ignoreCase = true) -> "channel"
-                trimmedQuery.startsWith("user:", ignoreCase = true) -> "user"
-                filterData.searchType != "video" -> filterData.searchType
-                else -> "user"
-            }
-
-            val subPath = when (targetType) {
-                "model" -> "model/$username/videos"
-                "pornstar" -> "pornstar/$username/videos"
-                "channel" -> "channels/$username/videos"
-                else -> if (filterData.userSection == "public") "users/$username/videos/public" else "users/$username/videos"
-            }
-
-            val url = "$baseUrl/$subPath".toHttpUrl().newBuilder().apply {
+        val trimmed = query.trim()
+        val url = if (trimmed.isNotEmpty()) {
+            val path = if (orientation == "gay") "gay/video/search" else "video/search"
+            "$baseUrl/$path".toHttpUrl().newBuilder().apply {
+                addQueryParameter("search", trimmed)
+                // Search has no "hot" order and names "newest" differently from the listings
+                when (sort) {
+                    "", "ht" -> Unit
+                    "cm" -> addQueryParameter("o", "mr")
+                    else -> addQueryParameter("o", sort)
+                }
+                if (category.isNotEmpty()) addQueryParameter("filter_category", category)
+                if (production.isNotEmpty()) addQueryParameter("p", production)
+                duration?.minDuration?.let { addQueryParameter("min_duration", it) }
+                duration?.maxDuration?.let { addQueryParameter("max_duration", it) }
                 addQueryParameter("page", page.toString())
-                if (filterData.userSort.isNotBlank()) {
-                    addQueryParameter("o", filterData.userSort)
-                }
-            }.build()
-
-            return GET(url, headers)
-        }
-
-        // Standard Keyword Search or Filtered Catalog Browsing
-        val sanitizedQuery = trimmedQuery
-            .replace(Regex("[/?#]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-        val url = if (sanitizedQuery.isNotBlank()) {
-            val searchPath = when (filterData.orientation) {
-                "gay" -> "$baseUrl/gay/video/search"
-                else -> "$baseUrl/video/search"
-            }
-            searchPath.toHttpUrl().newBuilder().apply {
-                addQueryParameter("search", sanitizedQuery)
-                addQueryParameter("page", page.toString())
-                // Pornhub only accepts these specific sorts on /video/search
-                if (filterData.sort in setOf("mr", "mv", "tr", "lg")) {
-                    addQueryParameter("o", filterData.sort)
-                }
-                if (filterData.production in setOf("professional", "homemade")) {
-                    addQueryParameter("p", filterData.production)
-                }
-                if (filterData.quality.isNotBlank()) {
-                    addQueryParameter("hd", "1")
-                }
-                // Do NOT add 'c' here because /video/search returns 404 if 'c' is passed
             }.build()
         } else {
-            val baseCatalog = when (filterData.orientation) {
-                "gay" -> "$baseUrl/gay/video"
-                "transgender" -> "$baseUrl/transgender"
-                else -> "$baseUrl/video"
+            val path = when (orientation) {
+                "gay" -> "gay/video"
+                "transgender" -> "transgender"
+                else -> "video"
             }
-            baseCatalog.toHttpUrl().newBuilder().apply {
+            "$baseUrl/$path".toHttpUrl().newBuilder().apply {
+                if (sort.isNotEmpty()) addQueryParameter("o", sort)
+                if (category.isNotEmpty() && orientation != "transgender") addQueryParameter("c", category)
+                if (hdOnly.isNotEmpty()) addQueryParameter("hd", hdOnly)
+                if (production.isNotEmpty()) addQueryParameter("p", production)
+                duration?.minDuration?.let { addQueryParameter("min_duration", it) }
+                duration?.maxDuration?.let { addQueryParameter("max_duration", it) }
                 addQueryParameter("page", page.toString())
-                if (filterData.categoryId.isNotBlank()) addQueryParameter("c", filterData.categoryId)
-                if (filterData.sort.isNotBlank()) addQueryParameter("o", filterData.sort)
-                if (filterData.production in setOf("professional", "homemade")) {
-                    addQueryParameter("p", filterData.production)
-                }
-                if (filterData.quality.isNotBlank()) addQueryParameter("hd", "1")
             }.build()
         }
 
-        return GET(url, headers)
-    }
-
-    override fun searchAnimeParse(response: Response): AnimesPage {
-        val document = response.asJsoup()
-
-        // Handle Pornhub's 404 / No results found pages
-        if (document.title().contains("No results found", ignoreCase = true) ||
-            document.title().contains("Page Not Found", ignoreCase = true) ||
-            document.selectFirst("h1.searchPageTitle:matches((?i)no results)") != null ||
-            document.selectFirst("div.noResults") != null
-        ) {
+        val document = try {
+            client.get(url, docHeaders).use { it.asJsoup() }
+        } catch (e: HttpException) {
+            // Past the last page of results
+            if (e.code == 404) return AnimesPage(emptyList(), false)
+            throw e
+        }
+        if (document.selectFirst(".noResults, h1.searchPageTitle:matches((?i)no results)") != null) {
             return AnimesPage(emptyList(), false)
         }
-
-        val searchElements = document.select(
-            "ul#videoSearchResult li.pcVideoListItem[data-video-vkey], " +
-                "ul#videoSearchResult li[data-video-id][data-video-vkey], " +
-                "ul#videoSearchResult li.videoBox, " +
-                "#searchVideos li[data-video-vkey], " +
-                "div.searchPageVideos li.pcVideoListItem",
-        )
-
-        val elements = if (searchElements.isNotEmpty()) {
-            searchElements
-        } else {
-            // For user/model/channel video grids or filtered catalog fallback
-            document.select(
-                "li.pcVideoListItem[data-video-vkey], " +
-                    "li[data-video-id][data-video-vkey], " +
-                    "li.pcVideoListItem, " +
-                    "li.videoBox, " +
-                    "li.js-popvideoblock, " +
-                    "ul#videoSearchResult li, " +
-                    "#searchVideos li",
-            )
-        }
-
-        val animeList = parseVideoCards(elements)
-        val hasNextPage = hasNextPage(document)
-
-        return AnimesPage(animeList, hasNextPage)
+        return AnimesPage(parseVideoCards(document), hasNextPage(document))
     }
 
-    // ============================= Details =============================
+    // =========================== Anime Details ============================
 
-    override fun animeDetailsRequest(anime: SAnime): Request = GET(if (anime.url.startsWith("http")) anime.url else "$baseUrl${anime.url}", headers)
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate = SAnimeUpdate(
+        anime = if (fetchDetails) {
+            client.get(baseUrl + anime.url, docHeaders, CacheControl.FORCE_NETWORK)
+                .use { animeDetailsParse(it.asJsoup()) }
+                .apply { url = anime.url }
+        } else {
+            anime
+        },
+        episodes = if (fetchEpisodes) {
+            listOf(
+                SEpisode.create().apply {
+                    url = anime.url
+                    name = "Play Video"
+                    episode_number = 1f
+                },
+            )
+        } else {
+            episodes
+        },
+    )
 
-    override fun animeDetailsParse(response: Response): SAnime {
-        val document = response.asJsoup()
-        val flashvars = parseFlashvars(document)
-        val title = extractTitle(document, flashvars)
-        val uploader = extractUploader(document)
-        val views = document.selectFirst("div.ratingInfo div.views span.count, span.views .count")
-            ?.text()
-            .orEmpty()
-        val rating = document.selectFirst("span.percent")?.text().orEmpty()
+    private fun animeDetailsParse(document: Document): SAnime {
+        val uploader = document.selectFirst("div.userRow div.userInfo div.usernameWrap a")?.text()
+        val views = document.selectFirst("div.ratingInfo div.views span.count")?.text()
+
+        val title = document.selectFirst("h1.title span.inlineFree, h1.title, .video-wrapper h1")?.text()
+            ?: document.selectFirst("meta[property=og:title]")!!.attr("content")
+
+        val genres = document.select("div.categoriesWrapper a.item, div.tagsWrapper a.item")
+            .map { it.text() }
+            .filter { it.isNotEmpty() }
+            .distinct()
 
         return SAnime.create().apply {
-            initialized = true
-            setUrlWithoutDomain(response.request.url.toString())
             this.title = title
             author = uploader
             artist = uploader
-            thumbnail_url = extractDetailThumbnail(document, flashvars)
-            genre = extractCategories(document)?.joinToString()
-            description = buildString {
-                if (!uploader.isNullOrBlank()) {
-                    append("Uploader: ").append(uploader).append("\n")
-                }
-                if (views.isNotEmpty()) {
-                    append("Views: ").append(views).append("\n")
-                }
-                if (rating.isNotEmpty()) {
-                    append("Rating: ").append(rating).append("\n")
-                }
-            }
+            genre = genres.joinToString()
             status = SAnime.COMPLETED
+            update_strategy = AnimeUpdateStrategy.ONLY_FETCH_ONCE
+            description = buildString {
+                if (!uploader.isNullOrBlank()) append("Uploader: ").append(uploader).append("\n")
+                if (!views.isNullOrBlank()) append("Views: ").append(views).append("\n")
+            }
+            thumbnail_url = document.selectFirst("meta[property=og:image], meta[name=twitter:image]")?.attr("content")
         }
     }
 
-    // ============================= Episodes =============================
+    // ============================= Video Links ============================
 
-    override fun episodeListRequest(anime: SAnime): Request = animeDetailsRequest(anime)
-
-    override fun episodeListParse(response: Response): List<SEpisode> {
-        val document = response.asJsoup()
-        val episode = SEpisode.create().apply {
-            setUrlWithoutDomain(response.request.url.toString())
-            name = "Play Video"
-            episode_number = 1f
-            date_upload = extractPublishedDate(document)
-        }
-        return listOf(episode)
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.get(baseUrl + episode.url, docHeaders, CacheControl.FORCE_NETWORK).use { it.asJsoup() }
+        return extractVideos(document).toHosterList()
     }
 
-    // ============================= Video Streams =============================
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty()
 
-    override fun videoListRequest(episode: SEpisode): Request = GET(if (episode.url.startsWith("http")) episode.url else "$baseUrl${episode.url}", headers)
-
-    override fun videoListParse(response: Response): List<Video> {
-        val document = response.asJsoup()
-        val flashvars = parseFlashvars(document)
-
-        val formatPref = preferences.getString(PREF_FORMAT_KEY, PREF_FORMAT_DEFAULT) ?: PREF_FORMAT_DEFAULT
-
-        val remoteVideos = extractRemoteMediaVideos(flashvars, response)
-        val directVideos = extractDirectVideos(document)
-        val mp4Videos = (remoteVideos + directVideos).distinctBy { it.videoUrl }
-
-        val hlsVideos = if (formatPref == "mp4_only") emptyList() else extractHlsVideos(flashvars)
-        val expandedHlsVideos = if (formatPref == "mp4_only") emptyList() else extractExpandedHlsVideos(flashvars)
-        val allHlsVideos = (expandedHlsVideos + hlsVideos).distinctBy { it.videoUrl }
-
-        val selectedVideos = when (formatPref) {
-            "mp4_only" -> {
-                if (mp4Videos.isNotEmpty()) {
-                    mp4Videos
-                } else {
-                    // Fallback to HLS if no MP4 stream is found
-                    allHlsVideos.ifEmpty { extractExpandedHlsVideos(flashvars) + extractHlsVideos(flashvars) }
-                }
-            }
-
-            "hls_only" -> allHlsVideos
-
-            else -> mp4Videos + allHlsVideos
-        }
-
-        return selectedVideos
-            .distinctBy { it.videoUrl }
-            .sortedWith(
-                compareByDescending<Video> { it.videoTitle.contains("MP4", ignoreCase = true) }
-                    .thenByDescending { videoResolution(it) ?: 0 },
-            )
-    }
-
-    private fun extractRemoteMediaVideos(flashvars: Flashvars?, pageResponse: Response): List<Video> {
-        val mediaEndpoint = flashvars
-            ?.mediaDefinitions
-            .orEmpty()
-            .firstOrNull { definition ->
-                definition.format.equals("mp4", ignoreCase = true) &&
-                    definition.videoUrl?.contains("/video/get_media") == true
-            }
-            ?.videoUrl
-            ?: return emptyList()
-
-        return runCatching {
-            val endpointUrl = mediaEndpoint.toHttpUrl()
-            val requestHeaders = headers.newBuilder()
-                .apply {
-                    val sessionCookies = buildList {
-                        addAll(runCatching { Cookie.parseAll(endpointUrl, pageResponse.headers) }.getOrDefault(emptyList()))
-                        addAll(client.cookieJar.loadForRequest(endpointUrl))
-                    }
-                        .filter { it.value.isNotEmpty() }
-                        .distinctBy { it.name }
-
-                    if (sessionCookies.isNotEmpty()) {
-                        set("Cookie", sessionCookies.joinToString("; ") { "${it.name}=${it.value}" })
-                    }
-                }
-                .build()
-
-            client.newCall(GET(mediaEndpoint, requestHeaders)).execute().use { response ->
-                if (!response.isSuccessful) return@use emptyList()
-
-                response
-                    .parseAs<List<MediaDefinition>>(jsonHelper)
-                    .mapNotNull { definition ->
-                        val url = definition.videoUrl?.takeIf { it.startsWith("http") }?.replace("&amp;", "&") ?: return@mapNotNull null
-                        if (!url.substringBefore('?').endsWith(".mp4", ignoreCase = true)) return@mapNotNull null
-
-                        val resolution = definition.qualityInt
-                            ?: RESOLUTION_REGEX.find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                            ?: return@mapNotNull null
-
-                        Video(
-                            videoUrl = url,
-                            videoTitle = "${resolution}p (MP4)",
-                            headers = headers.newBuilder()
-                                .set("Referer", "$baseUrl/")
-                                .build(),
-                        )
-                    }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun extractHlsVideos(flashvars: Flashvars?): List<Video> {
-        return flashvars
-            ?.mediaDefinitions
-            .orEmpty()
-            .mapNotNull { definition ->
-                val url = definition.videoUrl?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
-                val isHls = definition.format.equals("hls", ignoreCase = true) ||
-                    url.contains(".m3u8", ignoreCase = true)
-                if (!isHls) return@mapNotNull null
-
-                val resolution = definition.qualityInt
-                    ?: RESOLUTION_REGEX.find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-                Video(
-                    videoUrl = url,
-                    videoTitle = if (resolution != null) "${resolution}p (HLS)" else "HLS",
-                    headers = headers,
-                )
-            }
-    }
-
-    private fun extractExpandedHlsVideos(flashvars: Flashvars?): List<Video> {
-        val masterHlsUrls = flashvars?.mediaDefinitions.orEmpty()
-            .filter { def ->
-                val url = def.videoUrl.orEmpty()
-                (def.format.equals("hls", ignoreCase = true) || url.contains(".m3u8", ignoreCase = true)) &&
-                    !url.contains("/video/get_media")
-            }
-            .mapNotNull { it.videoUrl }
-            .distinct()
-
-        val results = mutableListOf<Video>()
-        for (url in masterHlsUrls) {
-            val variants = runCatching {
-                playlistUtils.extractFromHls(
-                    playlistUrl = url,
-                    referer = "$baseUrl/",
-                    videoNameGen = { quality -> "$quality (HLS)" },
-                )
-            }.getOrDefault(emptyList())
-            results.addAll(variants)
-        }
-        return results
-    }
-
-    private fun extractDirectVideos(document: Document): List<Video> {
-        val metaUrls = document
-            .select("meta[property=og:video], meta[property=og:video:url], meta[property=og:video:secure_url], meta[name=twitter:player:stream]")
-            .map { it.attr("content").trim() }
-
-        val tagUrls = document
-            .select("video source[src*=.mp4], video[src*=.mp4]")
-            .map { it.attr("abs:src").ifEmpty { it.attr("src") }.trim() }
-
-        val urls = (metaUrls + tagUrls)
-            .filter { url ->
-                url.isNotEmpty() && url.substringBefore('?').endsWith(".mp4", ignoreCase = true)
-            }
-            .map { it.replace("&amp;", "&") }
-            .distinct()
-
-        val mp4Headers = headers.newBuilder()
-            .set("Referer", "$baseUrl/")
-            .build()
-
-        return urls.map { url ->
-            val resolution = RESOLUTION_REGEX
-                .find(url)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-
-            Video(
-                videoUrl = url,
-                videoTitle = if (resolution != null) "${resolution}p (MP4)" else "Direct MP4",
-                headers = mp4Headers,
-            )
-        }
-    }
-
-    private fun videoResolution(video: Video): Int? = Regex("""(\d+)p""", RegexOption.IGNORE_CASE).find(video.videoTitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        ?: RESOLUTION_REGEX.find(video.videoUrl)?.groupValues?.getOrNull(1)?.toIntOrNull()
-
-    private fun parseFlashvars(document: Document): Flashvars? = document.select("script")
-        .asSequence()
-        .mapNotNull { script ->
+    private suspend fun extractVideos(document: Document): List<Video> {
+        val flashvars = document.select("script").firstNotNullOfOrNull { script ->
             FLASHVARS_REGEX.find(script.data())?.groupValues?.getOrNull(1)
-        }
-        .mapNotNull { jsonString ->
-            runCatching { jsonString.parseAs<Flashvars>(jsonHelper) }.getOrNull()
-        }
-        .firstOrNull()
+        }?.let { runCatching { it.parseAs<Flashvars>() }.getOrNull() }
 
-    private fun extractTitle(document: Document, flashvars: Flashvars?): String = document.selectFirst("h1.title span.inlineFree, h1.title, .video-wrapper h1")?.text()
-        ?: flashvars?.videoTitle
-        ?: document.selectFirst("meta[property=og:title]")?.attr("content")
-        ?: "Pornhub Video"
+        val videoList = mutableListOf<Video>()
 
-    private fun extractUploader(document: Document): String? {
-        val jsonLd = document.selectFirst("script[type=application/ld+json]")?.data().orEmpty()
-        return JSON_LD_AUTHOR_REGEX.find(jsonLd)?.groupValues?.getOrNull(1)
-            ?: document.selectFirst("div.userInfo a.usernameWrap, a.bolded[href*=/users/], a.bolded[href*=/model/]")?.text()
-    }
-
-    private fun extractCategories(document: Document): List<String>? {
-        val fromDom = document.select("div.categoriesWrapper a[href*=/video?c=], div.tagsWrapper a.item")
-            .map { it.text().trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (fromDom.isNotEmpty()) return fromDom
-
-        val script = document.select("script").asSequence()
-            .map { it.data() }
-            .firstOrNull { it.contains("categories_in_video") } ?: return null
-
-        val categories = CATEGORIES_REGEX.find(script)?.groupValues?.getOrNull(1) ?: return null
-        return categories.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    }
-
-    private fun extractPublishedDate(document: Document): Long {
-        val script = document.select("script").asSequence()
-            .map { it.data() }
-            .firstOrNull { it.contains("video_date_published") } ?: return 0L
-
-        val date = PUBLISHED_DATE_REGEX.find(script)?.groupValues?.getOrNull(1)
-        return PUBLISHED_DATE_FORMAT.tryParse(date)
-    }
-
-    private fun extractListingThumbnail(image: Element): String? {
-        stableThumbnailUrl(image.attr("data-path"))?.let { return it }
-
-        return image.attr("abs:data-image")
-            .ifEmpty { image.attr("abs:data-mediumthumb") }
-            .ifEmpty { image.attr("abs:data-thumb_url") }
-            .ifEmpty { image.attr("abs:data-src") }
-            .ifEmpty { image.attr("abs:src") }
-            .takeIf { it.isNotEmpty() && !it.startsWith("data:") && !it.contains("blank.gif") }
-    }
-
-    private fun stableThumbnailUrl(dataPath: String?): String? {
-        if (dataPath.isNullOrBlank()) return null
-
-        val normalized = dataPath.replace("{index}", "0")
-        val absoluteUrl = when {
-            normalized.startsWith("https://") -> normalized
-            normalized.startsWith("//") -> "https:$normalized"
-            normalized.startsWith("/") -> "$IMAGE_BASE_URL$normalized"
-            else -> return null
-        }
-
-        val parsedUrl = absoluteUrl.toHttpUrlOrNull() ?: return null
-        if (parsedUrl.host != IMAGE_HOST) return null
-
-        val sourcePath = parsedUrl.encodedPath.substringBefore("/plain/")
-        if (!STABLE_IMAGE_PATH_REGEX.matches(sourcePath)) return null
-
-        return parsedUrl
-            .newBuilder()
-            .encodedPath(sourcePath)
-            .query(null)
-            .fragment(null)
-            .build()
-            .toString()
-    }
-
-    private fun extractDetailThumbnail(document: Document, flashvars: Flashvars?): String? = document.selectFirst("meta[name=twitter:image]")?.attr("content")?.takeIf { it.isNotEmpty() }
-        ?: document.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotEmpty() }
-        ?: flashvars?.imageUrl
-
-    // ============================= Dynamic Categories =============================
-
-    private fun loadSavedCategories() {
-        val saved = preferences.getString(PREF_CATEGORIES_CACHE_KEY, null) ?: return
-        val parsed = saved.split(";;").mapNotNull { entry ->
-            val parts = entry.split("::")
-            if (parts.size == 2) parts[0] to parts[1] else null
-        }
-        if (parsed.isNotEmpty()) {
-            dynamicCategories = parsed
-        }
-    }
-
-    private fun fetchDynamicCategories(force: Boolean) {
-        if (!force && dynamicCategories.isNotEmpty()) return
-
-        runCatching {
-            val response = client.newCall(GET("$baseUrl/categories", headers)).execute()
-            if (!response.isSuccessful) return
-
-            val document = response.asJsoup()
-            val categoryElements = document.select("ul#categoriesWorldMenu li a, ul#categoriesListSection li a, div.category-wrapper a")
-
-            val parsedList = mutableListOf<Pair<String, String>>()
-            for (element in categoryElements) {
-                val name = element.text().trim()
-                val href = element.attr("href")
-                val id = href.toHttpUrlOrNull()?.queryParameter("c")
-                    ?: href.substringAfter("c=").substringBefore('&')
-
-                if (name.isNotEmpty() && id.isNotEmpty() && parsedList.none { it.second == id }) {
-                    parsedList.add(name to id)
+        // 1. HLS streams
+        flashvars?.mediaDefinitions
+            ?.filter { it.format.equals("hls", ignoreCase = true) || it.videoUrl?.contains(".m3u8") == true }
+            ?.mapNotNull { it.videoUrl }
+            ?.filter(::isValidStreamUrl)
+            ?.distinct()
+            ?.forEach { hlsUrl ->
+                try {
+                    withContext(Dispatchers.IO) {
+                        playlistUtils.extractFromHls(
+                            playlistUrl = hlsUrl,
+                            referer = "$baseUrl/",
+                            videoNameGen = { quality -> "$quality (HLS)" },
+                        )
+                    }.let(videoList::addAll)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             }
 
-            if (parsedList.size > 1) {
-                dynamicCategories = parsedList
-                val serialized = parsedList.joinToString(";;") { "${it.first}::${it.second}" }
-                preferences.edit().putString(PREF_CATEGORIES_CACHE_KEY, serialized).apply()
+        // 2. MP4 streams
+        val mp4Definitions = flashvars?.mediaDefinitions.orEmpty()
+            .filter { it.format.equals("mp4", ignoreCase = true) }
+
+        for (def in mp4Definitions) {
+            val url = def.videoUrl?.takeIf(::isValidStreamUrl) ?: continue
+            if (url.contains("/video/get_media")) {
+                val mediaList = try {
+                    client.get(url, docHeaders).parseAs<List<MediaDefinition>>()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                for (media in mediaList) {
+                    val directUrl = media.videoUrl?.takeIf(::isValidStreamUrl) ?: continue
+                    videoList.add(mp4Video(directUrl, media.qualityString))
+                }
+            } else {
+                videoList.add(mp4Video(url, def.qualityString))
             }
         }
+
+        // 3. Fallback to meta tags
+        if (videoList.isEmpty()) {
+            val metaVideo = document.selectFirst(
+                "meta[property=og:video:url], meta[property=og:video], meta[name=twitter:player:stream]",
+            )?.attr("content")
+            if (!metaVideo.isNullOrBlank() && isValidStreamUrl(metaVideo)) {
+                videoList.add(Video(videoUrl = metaVideo, videoTitle = "Default (MP4)", headers = docHeaders))
+            }
+        }
+
+        return videoList.distinctBy { it.videoUrl }
     }
 
-    override fun getFilterList(): AnimeFilterList {
-        val categories = dynamicCategories.ifEmpty { PornhubFilters.DEFAULT_CATEGORIES }
-        return AnimeFilterList(
-            PornhubFilters.SearchTypeFilter(),
-            PornhubFilters.UsernameFilter(),
-            AnimeFilter.Separator(),
-            PornhubFilters.UserSortFilter(),
-            PornhubFilters.UserSectionFilter(),
-            AnimeFilter.Separator(),
-            PornhubFilters.SortFilter(),
-            PornhubFilters.OrientationFilter(),
-            PornhubFilters.ProductionFilter(),
-            PornhubFilters.DurationFilter(),
-            PornhubFilters.QualityFilter(),
-            PornhubFilters.DynamicCategoryFilter(categories),
-            PornhubFilters.ReloadCategoriesFilter(),
+    private fun mp4Video(url: String, qualityString: String?): Video {
+        val quality = qualityString
+            ?: RESOLUTION_REGEX.find(url)?.groupValues?.getOrNull(1)?.let { "${it}p" }
+            ?: "MP4"
+        return Video(videoUrl = url, videoTitle = "$quality (MP4)", headers = docHeaders)
+    }
+
+    override fun List<Video>.sortVideos(): List<Video> {
+        val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
+        return sortedWith(
+            compareByDescending<Video> { it.videoTitle.contains(quality) }
+                .thenByDescending { video ->
+                    RESOLUTION_REGEX.find(video.videoTitle)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                },
         )
     }
 
-    // ============================= Preferences =============================
+    // ============================= Utilities ==============================
+
+    // Only the main grid: the page also lists menu, recommended and related videos
+    private fun parseVideoCards(document: Document): List<SAnime> = document.select(
+        "ul#videoCategory li.pcVideoListItem, ul#videoSearchResult li.pcVideoListItem",
+    ).mapNotNull { element ->
+        val link = element.selectFirst("a[href*=/view_video.php]") ?: return@mapNotNull null
+        val title = link.attr("title").ifBlank {
+            element.selectFirst("span.title a, .thumbnailTitle, .vidTitleWrapper a")?.text().orEmpty()
+        }.ifBlank {
+            element.selectFirst("img")?.attr("alt").orEmpty()
+        }.trim()
+        if (title.isEmpty()) return@mapNotNull null
+
+        val img = element.selectFirst("img")
+        val thumb = img?.attr("data-src")?.ifEmpty { img.attr("data-thumb_url") }
+            ?.ifEmpty { img.attr("data-mediumthumb") }
+            ?.ifEmpty { img.attr("src") }
+            ?.takeIf { !it.startsWith("data:") && !it.contains("blank.gif") }
+
+        SAnime.create().apply {
+            setUrlWithoutDomain(link.absUrl("href"))
+            this.title = title
+            thumbnail_url = thumb
+        }
+    }.distinctBy { it.url }
+
+    private fun hasNextPage(document: Document): Boolean = document.selectFirst("li.page_next a, a.page_next, a[rel=next], ul.pagination li.next a") != null
+
+    private fun isValidStreamUrl(url: String): Boolean = runCatching {
+        val httpUrl = url.toHttpUrl()
+        val host = httpUrl.host.lowercase()
+        (httpUrl.scheme == "https" || httpUrl.scheme == "http") &&
+            !host.equals("localhost") &&
+            !host.startsWith("127.") &&
+            !host.startsWith("10.") &&
+            !host.startsWith("192.168.") &&
+            !host.endsWith(".local") &&
+            !isPrivateIpLiteral(host)
+    }.getOrDefault(false)
+
+    private fun isPrivateIpLiteral(host: String): Boolean {
+        val literal = host.removePrefix("[").removeSuffix("]")
+        if (!IP_LITERAL_REGEX.matches(literal)) return false
+        val address = InetAddress.getByName(literal) // literal, so no DNS lookup
+        return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress ||
+            address.isAnyLocalAddress || address.isMulticastAddress
+    }
+
+    // ============================= Settings ===============================
+
+    override fun getFilterList(): AnimeFilterList = AnimeFilterList(
+        SortFilter(),
+        OrientationFilter(),
+        QualityFilter(),
+        DurationFilter(),
+        ProductionFilter(),
+        AnimeFilter.Separator(),
+        AnimeFilter.Header("Category only applies to Straight"),
+        CategoryFilter(),
+    )
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        customUrlPref.setupPreferenceScreen(screen)
-
-        screen.addListPreference(
-            key = PREF_FORMAT_KEY,
-            default = PREF_FORMAT_DEFAULT,
-            title = "Preferred Stream Format",
-            summary = "%s",
-            entries = listOf("MP4 Only (Recommended for stability)", "All Streams (MP4 + HLS)", "HLS Only"),
-            entryValues = listOf("mp4_only", "all", "hls_only"),
-        )
-
         screen.addListPreference(
             key = PREF_QUALITY_KEY,
             default = PREF_QUALITY_DEFAULT,
             title = "Preferred Video Quality",
             summary = "%s",
-            entries = listOf("1080p", "720p", "480p", "240p"),
-            entryValues = listOf("1080", "720", "480", "240"),
+            entries = listOf("1080p", "720p", "480p", "360p", "240p"),
+            entryValues = listOf("1080", "720", "480", "360", "240"),
         )
     }
 
     companion object {
-        private const val PREF_BASE_URL_DEFAULT = "https://www.pornhub.com"
-        private const val IMAGE_BASE_URL = "https://ei.phncdn.com"
-        private const val IMAGE_HOST = "ei.phncdn.com"
-
-        private const val PREF_FORMAT_KEY = "preferred_stream_format"
-        private const val PREF_FORMAT_DEFAULT = "mp4_only"
-
         private const val PREF_QUALITY_KEY = "preferred_video_quality"
-        private const val PREF_QUALITY_DEFAULT = "1080"
-
-        private const val PREF_CATEGORIES_CACHE_KEY = "cached_categories_v1"
+        private const val PREF_QUALITY_DEFAULT = "720"
+        private const val TRANSGENDER_CATEGORY = "83"
 
         private val FLASHVARS_REGEX = Regex(
             """var\s+flashvars_\d+\s*=\s*(\{.*?\});""",
             RegexOption.DOT_MATCHES_ALL,
         )
-        private val CATEGORIES_REGEX = Regex(
-            """['"]categories_in_video['"]\s*:\s*['"]([^'"]+)['"]""",
-        )
-        private val PUBLISHED_DATE_REGEX = Regex(
-            """['"]video_date_published['"]\s*:\s*['"](\d{8})['"]""",
-        )
-        private val JSON_LD_AUTHOR_REGEX = Regex(
-            """"author"\s*:\s*"([^"]+)"""",
-        )
-        private val RESOLUTION_REGEX = Regex(
-            """(?:^|[^0-9])(2160|1440|1080|720|480|360|240)[pP]?""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val STABLE_IMAGE_PATH_REGEX = Regex(
-            """.*\.(?:jpe?g|png|webp)$""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val PUBLISHED_DATE_FORMAT = SimpleDateFormat("yyyyMMdd", Locale.ROOT).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
+        private val RESOLUTION_REGEX = Regex("""(\d+)p""", RegexOption.IGNORE_CASE)
+        private val IP_LITERAL_REGEX = Regex("""\d{1,3}(\.\d{1,3}){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*""")
     }
 }

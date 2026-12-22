@@ -43,7 +43,7 @@ abstract class Cineplus123 : DooPlay() {
 
     private suspend fun extractVideos(url: String, lang: String): List<Video> = when {
         "uqload" in url -> uqloadExtractor.videosFromUrl(url, "$lang -")
-        "strwish" in url -> streamWishExtractor.videosFromUrl(url, lang)
+        "strwish" in url -> streamWishExtractor.videosFromUrl(url, "$lang - StreamWish")
         else -> universalExtractor.videosFromUrl(url, headers, prefix = lang)
     }
 
@@ -145,7 +145,7 @@ abstract class Cineplus123 : DooPlay() {
                 { it.videoTitle.contains(server, true) },
                 { it.videoTitle.contains(quality) },
             ),
-        ).reversed()
+        ).reversed().preferFirst { it.videoTitle.contains(lang) && it.videoTitle.contains(server, true) }
     }
 
     override val prefQualityValues = arrayOf("480p", "720p", "1080p")

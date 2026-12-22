@@ -21,15 +21,20 @@ import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
+import keiyoushi.source.AniSource
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonString
 import keiyoushi.utils.tryParse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
 import java.text.SimpleDateFormat
@@ -37,7 +42,7 @@ import java.util.Locale
 
 @Source
 abstract class Docchi :
-    AnimeHttpSource(),
+    AniSource(),
     ConfigurableAnimeSource {
 
     private val baseApiUrl = "https://api.docchi.pl"
@@ -48,9 +53,11 @@ abstract class Docchi :
 
     // ============================== Popular ===============================
 
-    override fun popularAnimeRequest(page: Int) = GET("$baseApiUrl/v1/series/list?limit=20&before=${(page - 1) * 20}")
+    private fun popularRequest(page: Int) = GET("$baseApiUrl/v1/series/list?limit=20&before=${(page - 1) * 20}")
 
-    override fun popularAnimeParse(response: Response): AnimesPage {
+    override suspend fun getPopularAnime(page: Int): AnimesPage = client.newCall(popularRequest(page)).awaitSuccess().use(::popularParse)
+
+    private fun popularParse(response: Response): AnimesPage {
         val animeArray = response.parseAs<List<ApiList>>()
         val entries = animeArray.map { animeDetail ->
             SAnime.create().apply {
@@ -66,15 +73,19 @@ abstract class Docchi :
 
     // =============================== Latest ===============================
 
-    override fun latestUpdatesRequest(page: Int): Request = GET("$baseApiUrl/v1/series/list?limit=20&before=${(page - 1) * 20}&sort=DESC")
+    private fun latestRequest(page: Int): Request = GET("$baseApiUrl/v1/series/list?limit=20&before=${(page - 1) * 20}&sort=DESC")
 
-    override fun latestUpdatesParse(response: Response): AnimesPage = popularAnimeParse(response)
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = client.newCall(latestRequest(page)).awaitSuccess().use(::latestParse)
+
+    private fun latestParse(response: Response): AnimesPage = popularParse(response)
 
     // =============================== Search ===============================
 
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request = GET("$baseApiUrl/v1/series/related/$query")
+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage = client.newCall(searchRequest(page, query, filters)).awaitSuccess().use(::searchParse)
 
-    override fun searchAnimeParse(response: Response): AnimesPage {
+    private fun searchRequest(page: Int, query: String, filters: AnimeFilterList): Request = GET("$baseApiUrl/v1/series/related/$query")
+
+    private fun searchParse(response: Response): AnimesPage {
         val animeArray = response.parseAs<List<ApiSearch>>()
         val entries = animeArray.map { animeDetail ->
             SAnime.create().apply {
@@ -87,9 +98,9 @@ abstract class Docchi :
     }
     // ============================== Episodes ==============================
 
-    override fun episodeListRequest(anime: SAnime): Request = GET("$baseApiUrl/v1/episodes/count/${anime.url.substringAfterLast("/")}")
+    private fun episodeRequest(anime: SAnime): Request = GET("$baseApiUrl/v1/episodes/count/${anime.url.substringAfterLast("/")}")
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
+    private fun episodesParse(response: Response): List<SEpisode> {
         val episodeList = response.parseAs<List<EpisodeList>>()
         return episodeList.map { episode ->
             SEpisode.create().apply {
@@ -103,12 +114,30 @@ abstract class Docchi :
 
     // =========================== Anime Details ============================
 
-    override suspend fun getAnimeDetails(anime: SAnime): SAnime {
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate {
+        var updatedAnime = anime
+        var updatedEpisodes = episodes
+        if (fetchDetails) {
+            updatedAnime = detailsParse(anime).apply { url = anime.url }
+        }
+        if (fetchEpisodes) {
+            client.newCall(episodeRequest(anime)).awaitSuccess().use { response ->
+                updatedEpisodes = episodesParse(response)
+            }
+        }
+        return SAnimeUpdate(updatedAnime, updatedEpisodes)
+    }
+
+    private suspend fun detailsParse(anime: SAnime): SAnime {
         val slug = anime.url.substringBefore('?').trimEnd('/').substringAfterLast('/')
         val animeDetail = client.get("$baseApiUrl/v1/series/find/$slug").parseAs<ApiDetail>()
 
         return SAnime.create().apply {
-            url = anime.url
             title = animeDetail.title
             description = animeDetail.description
             thumbnail_url = animeDetail.cover
@@ -116,11 +145,9 @@ abstract class Docchi :
         }
     }
 
-    override fun animeDetailsParse(response: Response): SAnime = throw UnsupportedOperationException()
-
     // ============================ Video Links =============================
 
-    override fun hosterListRequest(episode: SEpisode): Request = GET(
+    private fun hosterRequest(episode: SEpisode): Request = GET(
         "$baseApiUrl/v1/episodes/find/${
             episode.url.substringBeforeLast("/").substringAfterLast("/")
         }/${episode.episode_number}",
@@ -139,7 +166,9 @@ abstract class Docchi :
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
 
-    override fun hosterListParse(response: Response): List<Hoster> {
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(hosterRequest(episode)).awaitSuccess().use(::hostersParse)
+
+    private fun hostersParse(response: Response): List<Hoster> {
         val videolist = response.parseAs<List<VideoList>>()
         return videolist.mapNotNull { player ->
             val sub = player.translator_title.uppercase()
@@ -165,6 +194,7 @@ abstract class Docchi :
                     "google drive",
                     "streamup",
                     "filemoon",
+                    "byse",
                     "mega",
                 )
             ) {
@@ -179,7 +209,7 @@ abstract class Docchi :
         }
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val serverUrl = hoster.hosterUrl
         val data = hoster.internalData.parseAs<HosterData>()
         val prefix = data.prefix
@@ -188,8 +218,9 @@ abstract class Docchi :
                 megaExtractor.videosFromUrl(serverUrl, prefix)
             }
 
-            data.playerName.contains("filemoon") -> {
-                filemoonExtractor.videosFromUrl(serverUrl, "${prefix}Filemoon - ", headers)
+            // Byse is Filemoon's platform; the API labels its players either way
+            data.playerName.contains("filemoon") || data.playerName.contains("byse") -> {
+                withContext(Dispatchers.IO) { filemoonExtractor.videosFromUrl(serverUrl.toEmbedUrl(), "${prefix}Filemoon - ", headers) }
             }
 
             serverUrl.contains("vk.com") -> {
@@ -238,6 +269,13 @@ abstract class Docchi :
         }.sortVideos()
     }
 
+    // A Byse download page (/d/<id>) has the same id as its embed (/e/<id>)
+    private fun String.toEmbedUrl(): String {
+        val url = toHttpUrlOrNull() ?: return this
+        if (url.pathSegments.firstOrNull() != "d") return this
+        return url.newBuilder().setPathSegment(0, "e").build().toString()
+    }
+
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val server = preferences.getString("preferred_server", "cda.pl")!!
         return sortedWith(
@@ -248,8 +286,6 @@ abstract class Docchi :
                 },
         )
     }
-
-    override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException()
 
     @Serializable
     private class HosterData(val playerName: String, val prefix: String)

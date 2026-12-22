@@ -6,26 +6,22 @@ plugins {
 
 yuzono {
     name = "Myasiantv"
-    className = "Myasiantv"
-    versionCode = 14
+    versionCode = 15
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
+        name = "MyAsianTV"
         lang = "en"
-        baseUrl = "https://myasiantv.com.lv"
+        baseUrl {
+            custom("https://myasiantv.com.lv")
+        }
     }
 }
 
 dependencies {
-    implementation(project(":lib:unpacker"))
-    implementation(project(":lib:synchrony"))
-    implementation(project(":lib:doodextractor"))
-    implementation(project(":lib:filemoonextractor"))
-    implementation(project(":lib:streamtapeextractor"))
-    implementation(project(":lib:streamwishextractor"))
-    implementation(project(":lib:vidhideextractor"))
-    implementation(project(":lib:mp4uploadextractor"))
-    implementation(project(":lib:universalextractor"))
+    implementation(project(":lib:cryptoaes"))
+    implementation(project(":lib:hlsdash"))
     implementation(project(":lib:playlistutils"))
+    implementation(project(":lib:universalextractor"))
 }

@@ -6,18 +6,12 @@ plugins {
 
 yuzono {
     name = "SubDubAnime"
-    className = "Subdubanime"
-    versionCode = 7
+    versionCode = 8
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "hi"
-        baseUrl = "https://blakiteapi.xyz"
+        baseUrl = "https://www.subdubanime.site"
     }
-}
-
-dependencies {
-    implementation(project(":lib:playlistutils"))
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }

@@ -6,15 +6,15 @@ plugins {
 
 yuzono {
     name = "Tuktuk Cinema"
-    versionCode = 15
+    versionCode = 16
     contentWarning = ContentWarning.SAFE
-    libVersion = "14"
+    libVersion = "16"
 
     source {
         name = "توك توك سينما"
         lang = "ar"
         baseUrl {
-            custom("https://www.tuktukcinemas.com")
+            custom("https://tuktukcinema.top")
         }
     }
 }

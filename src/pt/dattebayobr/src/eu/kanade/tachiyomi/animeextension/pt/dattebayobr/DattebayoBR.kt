@@ -8,24 +8,26 @@ import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.source.AniSource
+import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.bodyString
-import keiyoushi.utils.parallelCatchingFlatMapBlocking
+import keiyoushi.utils.parallelCatchingFlatMap
 import keiyoushi.utils.tryParse
 import keiyoushi.utils.useAsJsoup
 import okhttp3.Headers
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Source
-abstract class DattebayoBR : AnimeHttpSource() {
+abstract class DattebayoBR : AniSource() {
     override val supportsLatest = true
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
@@ -33,9 +35,12 @@ abstract class DattebayoBR : AnimeHttpSource() {
         .add("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7")
 
     // ============================== Popular ==============================
-    override fun popularAnimeRequest(page: Int): Request = GET("$baseUrl/animes/page/$page", headers)
+    override suspend fun getPopularAnime(page: Int): AnimesPage = client
+        .newCall(GET("$baseUrl/animes/page/$page", headers))
+        .awaitSuccess()
+        .use(::popularParse)
 
-    override fun popularAnimeParse(response: Response): AnimesPage {
+    private fun popularParse(response: Response): AnimesPage {
         val document = response.useAsJsoup()
         val animes = document.select("div.ultimosAnimesHomeItem").mapNotNull(::animeFromElement)
         val hasNextPage = document.selectFirst("div.letterBox a:contains(»)") != null
@@ -43,16 +48,19 @@ abstract class DattebayoBR : AnimeHttpSource() {
     }
 
     // ============================== Latest ===============================
-    override fun latestUpdatesRequest(page: Int): Request = GET(baseUrl, headers)
-
-    override fun latestUpdatesParse(response: Response): AnimesPage {
-        val document = response.useAsJsoup()
+    override suspend fun getLatestUpdates(page: Int): AnimesPage {
+        val document = client.newCall(GET(baseUrl, headers)).awaitSuccess().useAsJsoup()
         val animes = document.select("div.ultimosAnimesHomeItem").mapNotNull(::animeFromElement)
         return AnimesPage(animes, hasNextPage = false)
     }
 
     // ============================== Search ===============================
-    override fun searchAnimeRequest(
+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage = client
+        .newCall(searchRequest(page, query, filters))
+        .awaitSuccess()
+        .use(::popularParse)
+
+    private fun searchRequest(
         page: Int,
         query: String,
         filters: AnimeFilterList,
@@ -89,48 +97,56 @@ abstract class DattebayoBR : AnimeHttpSource() {
         return GET(url, headers)
     }
 
-    override fun searchAnimeParse(response: Response): AnimesPage = popularAnimeParse(response)
-
     // ============================== Details ==============================
-    override fun animeDetailsParse(response: Response): SAnime {
-        val document = response.useAsJsoup()
+    override suspend fun fetchAnimeUpdate(
+        anime: SAnime,
+        episodes: List<SEpisode>,
+        fetchDetails: Boolean,
+        fetchEpisodes: Boolean,
+    ): SAnimeUpdate {
+        if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
+        val document = client.newCall(GET(baseUrl + anime.url, headers)).awaitSuccess().useAsJsoup()
+        return SAnimeUpdate(
+            anime = if (fetchDetails) detailsParse(document).apply { url = anime.url } else anime,
+            episodes = if (fetchEpisodes) episodesParse(document) else episodes,
+        )
+    }
 
-        return SAnime.create().apply {
-            title = document.selectFirst(".tituloPage h1")
-                ?.text()
-                ?.trim()
-                ?: "Sem título"
+    private fun detailsParse(document: Document): SAnime = SAnime.create().apply {
+        title = document.selectFirst(".tituloPage h1")
+            ?.text()
+            ?.trim()
+            ?: "Sem título"
 
-            thumbnail_url = document
-                .selectFirst(".aniInfosSingleCapa img")
-                ?.attr("abs:src")
+        thumbnail_url = document
+            .selectFirst(".aniInfosSingleCapa img")
+            ?.attr("abs:src")
 
-            description = document
-                .selectFirst(".aniInfosSingleSinopse p")
-                ?.text()
-                ?.trim()
+        description = document
+            .selectFirst(".aniInfosSingleSinopse p")
+            ?.text()
+            ?.trim()
 
-            genre = document
-                .select(".aniInfosSingleGeneros span")
-                .joinToString { it.text() }
+        genre = document
+            .select(".aniInfosSingleGeneros span")
+            .joinToString { it.text() }
 
-            author = document
-                .selectFirst(".aniInfosSingleInfoItem:has(b:contains(Autor)) span")
-                ?.text()
-                ?.trim()
+        author = document
+            .selectFirst(".aniInfosSingleInfoItem:has(b:contains(Autor)) span")
+            ?.text()
+            ?.trim()
 
-            artist = document
-                .selectFirst(".aniInfosSingleInfoItem:has(b:contains(Estúdio)) span")
-                ?.text()
-                ?.trim()
+        artist = document
+            .selectFirst(".aniInfosSingleInfoItem:has(b:contains(Estúdio)) span")
+            ?.text()
+            ?.trim()
 
-            status = when {
-                document.selectFirst(".anime_status span")?.text()?.contains("Completo", ignoreCase = true) == true -> SAnime.COMPLETED
-                else -> SAnime.ONGOING
-            }
-
-            initialized = true
+        status = when {
+            document.selectFirst(".anime_status span")?.text()?.contains("Completo", ignoreCase = true) == true -> SAnime.COMPLETED
+            else -> SAnime.ONGOING
         }
+
+        initialized = true
     }
 
     // ============================== Episodes =============================
@@ -163,11 +179,11 @@ abstract class DattebayoBR : AnimeHttpSource() {
         }
     }
 
-    override fun episodeListParse(response: Response): List<SEpisode> {
+    private fun episodesParse(firstPage: Document): List<SEpisode> {
         val episodes = mutableListOf<SEpisode>()
         val seenUrls = mutableSetOf<String>()
 
-        val baseAnimeUrl = response.request.url.toString()
+        val baseAnimeUrl = firstPage.location()
             .substringBefore("/page/")
             .removeSuffix("/")
 
@@ -176,7 +192,7 @@ abstract class DattebayoBR : AnimeHttpSource() {
         while (true) {
             val pageUrl = if (currentPage == 1) baseAnimeUrl else "$baseAnimeUrl/page/$currentPage"
             val document = if (currentPage == 1) {
-                response.useAsJsoup()
+                firstPage
             } else {
                 client.newCall(GET(pageUrl, headers)).execute().useAsJsoup()
             }
@@ -217,7 +233,7 @@ abstract class DattebayoBR : AnimeHttpSource() {
     }
 
     // =============================== Videos ==============================
-    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val targetUrl = if (episode.url.startsWith("http")) episode.url else baseUrl + episode.url
         val response = client.newCall(GET(targetUrl, headers)).awaitSuccess()
         val document = response.useAsJsoup()
@@ -238,11 +254,11 @@ abstract class DattebayoBR : AnimeHttpSource() {
             }
         }
 
-        val candidates = playerTargets.parallelCatchingFlatMapBlocking { (qualityName, container) ->
+        val candidates = playerTargets.parallelCatchingFlatMap { (qualityName, container) ->
             val scriptData = container.selectFirst("script")?.data() ?: ""
             val vidRegex = """var vid\s*=\s*['"](.*?)['"]""".toRegex()
             val urlQualidade = vidRegex.find(scriptData)?.groupValues?.get(1)
-                ?: return@parallelCatchingFlatMapBlocking emptyList()
+                ?: return@parallelCatchingFlatMap emptyList()
 
             val encodedUrl = java.net.URLEncoder.encode(urlQualidade, "UTF-8")
             val adUrl = "https://ads.animeyabu.net?url=$encodedUrl"
@@ -280,7 +296,7 @@ abstract class DattebayoBR : AnimeHttpSource() {
                             }
                         }.getOrDefault(false)
 
-                        return@parallelCatchingFlatMapBlocking listOf(
+                        return@parallelCatchingFlatMap listOf(
                             Pair(Video(videoUrl = urlFinal, videoTitle = qualityName, headers = videoHeaders), isPlayable),
                         )
                     }
@@ -298,11 +314,7 @@ abstract class DattebayoBR : AnimeHttpSource() {
             .toHosterList()
     }
 
-    override suspend fun getVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty()
-
-    override fun hosterListParse(response: Response): List<Hoster> = throw UnsupportedOperationException()
-
-    override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException()
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty()
 
     private fun qualityPriority(quality: String): Int {
         val q = quality.uppercase()

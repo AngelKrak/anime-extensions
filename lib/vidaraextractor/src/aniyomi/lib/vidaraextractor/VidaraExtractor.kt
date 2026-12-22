@@ -1,97 +1,144 @@
 package aniyomi.lib.vidaraextractor
 
-import android.util.Log
 import aniyomi.lib.playlistutils.PlaylistUtils
+import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
+import keiyoushi.network.get
+import keiyoushi.network.post
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.toJsonRequestBody
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
+import okhttp3.CacheControl
 import okhttp3.Headers
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
-import uy.kohesive.injekt.injectLazy
+import okhttp3.RequestBody
 
-class VidaraExtractor(private val client: OkHttpClient) {
+/**
+ * Extracts the HLS streams of a Vidara embed (`https://vidara.to/e/<filecode>`, also served from
+ * `vidara.so`, `gasobni.com` and sites' own domains such as `abjav.xyz`, with `/e/` or `/v/` paths).
+ *
+ * @param client the client used for the API and playlist requests.
+ * @param headers the source's headers, sent with every request.
+ */
+class VidaraExtractor(private val client: OkHttpClient, private val headers: Headers) {
 
-    private val json: Json by injectLazy()
-    private val playlistUtils by lazy { PlaylistUtils(client) }
+    private val playlistUtils by lazy { PlaylistUtils(client, headers) }
 
-    fun videosFromUrl(url: String, prefix: String = ""): List<Video> {
-        val host = url.toHttpUrl().host
-        val filecode = if (url.contains("#")) url.substringAfter("#") else url.substringAfter("/e/").substringBefore("?")
+    /**
+     * Returns the videos of the embed at [url], with the subtitles the player lists, or an empty
+     * list if the file is gone or no mirror answers.
+     *
+     * @param videoNameGen builds each video's title from its quality.
+     */
+    suspend fun videosFromUrl(
+        url: String,
+        videoNameGen: (String) -> String = { quality -> "Vidara - $quality" },
+    ): List<Video> {
+        val embedUrl = url.toHttpUrlOrNull() ?: return emptyList()
+        val segments = embedUrl.pathSegments.filter(String::isNotEmpty)
+        val prefixIndex = segments.indexOfFirst { it == "e" || it == "v" }
+        val fileCode = (if (prefixIndex >= 0) segments.getOrNull(prefixIndex + 1) else segments.lastOrNull())
+            ?: return emptyList()
+        val body = StreamRequest(fileCode, "web").toJsonRequestBody()
+
+        // The embed's own host serves the API; the others answer for the same file codes
+        val hosts = listOf(embedUrl.host, *MIRRORS).distinct()
+        for (host in hosts) {
+            videosFromOrigin("https://$host", url, body, videoNameGen).ifEmpty { null }?.let { return it }
+        }
+
+        // Some embed pages name another host for the API
+        val mirrorOrigin = mirrorOrigin(url)?.takeIf { it.toHttpUrlOrNull()?.host !in hosts } ?: return emptyList()
+        return videosFromOrigin(mirrorOrigin, url, body, videoNameGen)
+    }
+
+    private suspend fun videosFromOrigin(
+        origin: String,
+        url: String,
+        body: RequestBody,
+        videoNameGen: (String) -> String,
+    ): List<Video> {
+        val apiHeaders = headers.newBuilder()
+            .set("Referer", url)
+            .set("Origin", origin)
+            .build()
 
         return try {
-            if (url.contains("upns.pro")) {
-                extractUpns(host, filecode, url, prefix)
-            } else {
-                extractVidara(host, filecode, url, prefix)
+            val stream = client.post("$origin/api/stream", apiHeaders, body).parseAs<StreamResponse>()
+            val playlistUrl = stream.streamingUrl?.takeIf(String::isNotBlank) ?: return emptyList()
+            // PlaylistUtils returns any URL it can't parse as a video, so a dead playlist is
+            // rejected here to let the next mirror answer
+            if (!isPlaylist(playlistUrl, origin)) return emptyList()
+            // The playlist is fetched with blocking calls
+            withContext(Dispatchers.IO) {
+                playlistUtils.extractFromHls(
+                    playlistUrl,
+                    referer = "$origin/",
+                    videoNameGen = videoNameGen,
+                    subtitleList = stream.subtitles.orEmpty().mapNotNull { it.toTrack() },
+                )
             }
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             emptyList()
         }
     }
 
-    private fun extractVidara(host: String, filecode: String, url: String, prefix: String): List<Video> {
-        val body = """{"filecode":"$filecode","device":"android"}""".toRequestBody("application/json".toMediaType())
-        val headers = Headers.Builder()
-            .add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .add("Origin", "https://$host")
-            .add("Referer", "https://$host/")
+    private suspend fun isPlaylist(playlistUrl: String, origin: String): Boolean {
+        val playlistHeaders = headers.newBuilder()
+            .set("Referer", "$origin/")
+            .set("Origin", origin)
             .build()
-
-        val response = client.newCall(POST("https://$host/api/stream", headers, body)).execute()
-        val data = json.decodeFromString<VidaraResponse>(response.body.string())
-
-        return if (data.streaming_url != null) {
-            playlistUtils.extractFromHls(
-                data.streaming_url,
-                url,
-                videoNameGen = { quality -> "${prefix}Vidara:$quality" },
-            )
-        } else {
-            emptyList()
+        return client.get(playlistUrl, playlistHeaders, CacheControl.FORCE_NETWORK, ensureSuccess = false).use { response ->
+            response.isSuccessful && response.peekBody(PEEK_BYTES).string().trimStart().startsWith(PLAYLIST_TAG)
         }
     }
 
-    private fun extractUpns(host: String, id: String, url: String, prefix: String): List<Video> {
-        val headers = Headers.Builder()
-            .add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .add("Referer", "https://$host/")
-            .build()
-        val response = client.newCall(GET("https://$host/api/v1/video?id=$id", headers)).execute()
-        val hex = response.body.string()
-        if (hex.startsWith("{")) {
-            Log.e("VidaraExtractor", "API error: $hex")
-            return emptyList()
+    private suspend fun mirrorOrigin(url: String): String? = try {
+        client.get(url, headers).use { response ->
+            MIRROR_ORIGIN_REGEX.find(response.body.string())?.groupValues?.get(1)?.trimEnd('/')
         }
-
-        val decrypted = decryptHex(hex)
-        Log.d("VidaraExtractor", "Decrypted: ${decrypted.take(100)}...")
-
-        val m3u8 = decrypted.substringAfter("\"file\":\"").substringBefore("\"")
-        if (m3u8 == decrypted) {
-            Log.e("VidaraExtractor", "Failed to extract m3u8 from decrypted data")
-            return emptyList()
-        }
-
-        return playlistUtils.extractFromHls(
-            m3u8,
-            url,
-            videoNameGen = { quality -> "${prefix}Upns:$quality" },
-        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
-
-    private fun decryptHex(hex: String): String = hex.chunked(2)
-        .map { it.toInt(16).toChar() }
-        .joinToString("")
-        .reversed()
 
     @Serializable
-    data class VidaraResponse(
-        val streaming_url: String? = null,
+    private class StreamRequest(
+        @SerialName("filecode") private val fileCode: String,
+        private val device: String,
     )
+
+    @Serializable
+    private class StreamResponse(
+        @SerialName("streaming_url") val streamingUrl: String? = null,
+        val subtitles: List<SubtitleDto>? = null,
+    )
+
+    @Serializable
+    private class SubtitleDto(
+        @SerialName("file_path") private val filePath: String? = null,
+        private val language: String? = null,
+        private val type: Int? = null,
+    ) {
+        // Only type 0 entries are subtitle files
+        fun toTrack(): Track? {
+            if (filePath.isNullOrBlank() || (type != null && type != 0)) return null
+            return Track(filePath, language?.ifBlank { null } ?: "Subtitle")
+        }
+    }
+
+    private companion object {
+        val MIRRORS = arrayOf("vidara.to", "vidara.so", "gasobni.com")
+        const val PLAYLIST_TAG = "#EXTM3U"
+        const val PEEK_BYTES = 64L
+        val MIRROR_ORIGIN_REGEX = Regex("""MIRROR_ORIGIN\s*=\s*['"](https?://[^'"]+)""")
+    }
 }

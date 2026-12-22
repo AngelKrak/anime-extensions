@@ -66,7 +66,7 @@ class WatchAnimeWorld : Source() {
     }
 
     private val metadataFetcher by lazy {
-        EpisodeMetadataFetcher(client, json)
+        EpisodeMetadataFetcher(client)
     }
 
     // ============================== Popular ===============================
@@ -111,7 +111,7 @@ class WatchAnimeWorld : Source() {
         val loadDescriptions = preferences.getBoolean(PREF_LOAD_DESCRIPTIONS_KEY, true)
         if (loadDescriptions && (details.description.isNullOrBlank() || details.description!!.length < 30)) {
             try {
-                val synopsis = metadataFetcher.fetchAnimeSynopsis(details.title)
+                val synopsis = metadataFetcher.fetchAnimeMetadata(details.title)?.synopsis
                 if (!synopsis.isNullOrBlank()) {
                     details.description = synopsis
                 }
@@ -252,15 +252,16 @@ class WatchAnimeWorld : Source() {
         if (!loadThumbnails && !loadTitles && !loadDescriptions) return episodes
 
         return try {
-            val metadataMap = metadataFetcher.fetch(malId = "", animeTitle = anime.title, fallbackThumbnailUrl = anime.thumbnail_url)
+            val metadataMap = metadataFetcher.fetch(malId = null, animeTitle = anime.title)
             if (metadataMap.isEmpty()) return episodes
 
             episodes.map { episode ->
                 val num = episode.episode_number.toInt()
                 val meta = metadataMap[num] ?: return@map episode
+                val thumbnail = meta.thumbnailUrl ?: anime.thumbnail_url
                 episode.apply {
-                    if (loadThumbnails && !meta.thumbnailUrl.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
-                        preview_url = meta.thumbnailUrl
+                    if (loadThumbnails && !thumbnail.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
+                        preview_url = thumbnail
                     }
                     if (loadDescriptions && !meta.description.isNullOrEmpty()) {
                         summary = meta.description

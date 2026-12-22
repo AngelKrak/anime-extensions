@@ -76,7 +76,7 @@ class MovieBox : Source() {
     }
 
     private val metadataFetcher by lazy {
-        EpisodeMetadataFetcher(client, json)
+        EpisodeMetadataFetcher(client)
     }
 
     private val videoListCache = ConcurrentHashMap<String, Pair<Long, List<Video>>>()

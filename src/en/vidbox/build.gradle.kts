@@ -6,19 +6,24 @@ plugins {
 
 yuzono {
     name = "Vidbox"
-    className = "Vidbox"
-    versionCode = 5
+    versionCode = 6
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://vidbox.vc"
+        baseUrl = "https://vidbox.ac"
+    }
+
+    deeplink {
+        path("/movie/..*")
+        path("/tv/..*")
+        path("/watch/movie/..*")
+        path("/watch/tv/..*")
     }
 }
 
 dependencies {
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:vidsrcextractor"))
     implementation(project(":lib:universalextractor"))
 }

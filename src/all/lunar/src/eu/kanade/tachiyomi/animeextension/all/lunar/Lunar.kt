@@ -62,7 +62,7 @@ class Lunar : Source() {
 
     override val client: OkHttpClient = network.cloudflareClient
 
-    private val metadataFetcher by lazy { EpisodeMetadataFetcher(client, json) }
+    private val metadataFetcher by lazy { EpisodeMetadataFetcher(client) }
 
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
@@ -394,15 +394,16 @@ class Lunar : Source() {
         if (!loadThumbnails && !loadTitles && !loadDescriptions) return episodes
 
         return runCatching {
-            val metadataMap = metadataFetcher.fetch(malId = "", animeTitle = anime.title, fallbackThumbnailUrl = anime.thumbnail_url)
+            val metadataMap = metadataFetcher.fetch(malId = null, animeTitle = anime.title)
             if (metadataMap.isEmpty()) return episodes
 
             episodes.map { episode ->
                 val num = episode.episode_number.toInt()
                 val meta = metadataMap[num] ?: return@map episode
+                val thumbnail = meta.thumbnailUrl ?: anime.thumbnail_url
                 episode.apply {
-                    if (loadThumbnails && !meta.thumbnailUrl.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
-                        preview_url = meta.thumbnailUrl
+                    if (loadThumbnails && !thumbnail.isNullOrEmpty() && (preview_url.isNullOrEmpty() || preview_url!!.contains("SiteTitle"))) {
+                        preview_url = thumbnail
                     }
                     if (loadDescriptions && !meta.description.isNullOrEmpty()) {
                         summary = meta.description

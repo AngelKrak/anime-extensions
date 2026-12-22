@@ -70,7 +70,7 @@ class Watchanimez : Source() {
     }
 
     private val metadataFetcher by lazy {
-        EpisodeMetadataFetcher(client, json)
+        EpisodeMetadataFetcher(client)
     }
 
     private val episodeCache = mutableMapOf<String, EpisodeEmbedDto>()
@@ -262,7 +262,6 @@ class Watchanimez : Source() {
                 metadataFetcher.fetch(
                     malId = malIdStr,
                     animeTitle = animeTitle,
-                    fallbackThumbnailUrl = anime.thumbnail_url,
                 )
             }.getOrNull() ?: emptyMap()
         } else {
@@ -298,6 +297,7 @@ class Watchanimez : Source() {
                 if (loadThumbnails) {
                     val thumb = streamingEp?.thumbnail?.takeIf { it.isNotBlank() }
                         ?: meta?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                        ?: meta?.let { anime.thumbnail_url }
                     if (!thumb.isNullOrBlank()) {
                         preview_url = thumb
                     }

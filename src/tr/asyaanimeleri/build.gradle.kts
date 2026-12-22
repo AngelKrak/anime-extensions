@@ -8,7 +8,7 @@ yuzono {
     name = "AsyaAnimeleri"
     versionCode = 21
     contentWarning = ContentWarning.SAFE
-    libVersion = "14"
+    libVersion = "16"
     theme = "animestream"
 
     source {
