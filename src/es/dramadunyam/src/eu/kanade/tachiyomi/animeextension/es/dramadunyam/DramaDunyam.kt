@@ -107,6 +107,8 @@ abstract class DramaDunyam : AniSource() {
 
     override fun getFilterList() = filterList(intl)
 
+    override fun homeSections() = homeSections(intl)
+
     private suspend fun seriesPage(url: HttpUrl.Builder, page: Int): AnimesPage {
         val series = client.get(
             url.addQueryParameter("page", page.toString()).addQueryParameter("limit", PAGE_SIZE.toString()).build(),
