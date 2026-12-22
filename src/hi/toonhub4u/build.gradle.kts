@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Toonhub4u"
     className = "Toonhub4u"
-    versionCode = 18
+    versionCode = 19
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

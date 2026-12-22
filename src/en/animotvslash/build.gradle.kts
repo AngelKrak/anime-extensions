@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "ANIMOTVSLASH"
     className = "Animotvslash"
-    versionCode = 14
+    versionCode = 15
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
