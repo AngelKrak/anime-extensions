@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Doramasyt"
-    versionCode = 49
+    versionCode = 50
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -26,4 +26,7 @@ dependencies {
     implementation(project(":lib:doodextractor"))
     implementation(project(":lib:mixdropextractor"))
     implementation(project(":lib:universalextractor"))
+    implementation(project(":lib:megaextractor"))
+    implementation(project(":lib:mp4uploadextractor"))
+    implementation(project(":lib:luluextractor"))
 }

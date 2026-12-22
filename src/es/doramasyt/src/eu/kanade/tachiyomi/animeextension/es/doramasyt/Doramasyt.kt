@@ -5,7 +5,10 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
+import aniyomi.lib.luluextractor.LuluExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
+import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
@@ -26,11 +29,12 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
-import keiyoushi.utils.catchingFlatMapBlocking
 import keiyoushi.utils.getPreferencesLazy
+import keiyoushi.utils.parallelCatchingFlatMap
 import keiyoushi.utils.parallelCatchingFlatMapBlocking
 import keiyoushi.utils.parseAs
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
@@ -63,6 +67,9 @@ abstract class Doramasyt :
             "DoodStream",
             "MixDrop",
             "Streamtape",
+            "Mega",
+            "Mp4Upload",
+            "Lulu",
         )
     }
 
@@ -124,7 +131,7 @@ abstract class Doramasyt :
     private fun searchRequest(page: Int, query: String, filters: AnimeFilterList): Request {
         val params = DoramasytFilters.getSearchParameters(filters)
         return when {
-            query.isNotBlank() -> GET("$baseUrl/buscar?q=$query", headers)
+            query.isNotBlank() -> GET("$baseUrl/buscar?q=$query&p=$page", headers)
             params.filter.isNotBlank() -> GET("$baseUrl/doramas${params.getQuery()}&p=$page", headers)
             else -> popularRequest(page)
         }
@@ -191,13 +198,26 @@ abstract class Doramasyt :
         return client.newCall(requestEp).awaitSuccess().parseAs<EpisodeInfoDto>()
     }
 
-    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(GET("$baseUrl${episode.url}", headers)).awaitSuccess().use(::videosParse).toHosterList()
-
-    private fun videosParse(response: Response): List<Video> {
-        val document = response.asJsoup()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.newCall(GET("$baseUrl${episode.url}", headers)).awaitSuccess().asJsoup()
+        val playerUrl = document.selectFirst(".player[data-key]")?.absUrl("data-key").orEmpty()
         return document.select("[data-player]")
-            .map { String(Base64.decode(it.attr("data-player"), Base64.DEFAULT)) }
-            .catchingFlatMapBlocking { serverVideoResolver(it) }
+            .parallelCatchingFlatMap { serverVideoResolver(embedUrl(it, playerUrl)) }
+            .toHosterList()
+    }
+
+    // Newer buttons hold an encrypted link, which the site's player page turns into the embed.
+    private suspend fun embedUrl(button: Element, playerUrl: String): String {
+        val player = button.attr("data-player")
+        if (button.attr("data-usa-api") != "1") return String(Base64.decode(player, Base64.DEFAULT))
+
+        val embedPage = playerUrl.toHttpUrl().newBuilder()
+            .setQueryParameter("video", player)
+            .addQueryParameter("player", button.text())
+            .build()
+        return client.newCall(GET(embedPage, headers)).awaitSuccess().asJsoup()
+            .selectFirst("iframe[src]")!!
+            .absUrl("src")
     }
 
     override fun getFilterList(): AnimeFilterList = DoramasytFilters.FILTER_LIST
@@ -211,19 +231,26 @@ abstract class Doramasyt :
     private val uqloadExtractor by lazy { UqloadExtractor(client) }
     private val okruExtractor by lazy { OkruExtractor(client) }
     private val universalExtractor by lazy { UniversalExtractor(client) }
+    private val megaExtractor by lazy { MegaExtractor(client, headers) }
+    private val mp4uploadExtractor by lazy { Mp4uploadExtractor(client) }
+    private val luluExtractor by lazy { LuluExtractor(client, headers) }
 
     private suspend fun serverVideoResolver(url: String): List<Video> {
-        val embedUrl = url.lowercase()
+        val embedUrl = url.toHttpUrl().host
         return when {
+            embedUrl.contains("mega.nz") -> megaExtractor.videosFromUrl(url)
+            embedUrl.contains("mp4upload") -> mp4uploadExtractor.videosFromUrl(url, headers)
+            // luluvdo.com no longer resolves, but the same files are served by lulustream.com
+            embedUrl.contains("lulu") -> luluExtractor.videosFromUrl(url.replace("luluvdo.com", "lulustream.com"), prefix = "")
             embedUrl.contains("voe") -> voeExtractor.videosFromUrl(url)
             embedUrl.contains("uqload") -> uqloadExtractor.videosFromUrl(url)
             embedUrl.contains("ok.ru") || embedUrl.contains("okru") -> okruExtractor.videosFromUrl(url)
-            embedUrl.contains("filemoon") || embedUrl.contains("moonplayer") -> filemoonExtractor.videosFromUrl(url, prefix = "Filemoon:")
+            embedUrl.contains("filemoon") || embedUrl.contains("moonplayer") || embedUrl.contains("byse") -> filemoonExtractor.videosFromUrl(url, prefix = "Filemoon:")
             embedUrl.contains("wishembed") || embedUrl.contains("streamwish") || embedUrl.contains("strwish") || embedUrl.contains("wish") || embedUrl.contains("wishfast") -> streamwishExtractor.videosFromUrl(url, videoNameGen = { "StreamWish:$it" })
             embedUrl.contains("streamtape") || embedUrl.contains("stp") || embedUrl.contains("stape") -> streamTapeExtractor.videosFromUrl(url)
             embedUrl.contains("doodstream") || embedUrl.contains("dood.") || embedUrl.contains("ds2play") || embedUrl.contains("doods.") -> doodExtractor.videosFromUrl(url)
             embedUrl.contains("filelions") || embedUrl.contains("lion") -> streamwishExtractor.videosFromUrl(url, videoNameGen = { "FileLions:$it" })
-            embedUrl.contains("mix") -> mixdropExtractor.videosFromUrl(url)
+            embedUrl.contains("mix") || embedUrl.contains("mxdrop") -> mixdropExtractor.videosFromUrl(url)
             else -> universalExtractor.videosFromUrl(url, headers)
         }
     }
