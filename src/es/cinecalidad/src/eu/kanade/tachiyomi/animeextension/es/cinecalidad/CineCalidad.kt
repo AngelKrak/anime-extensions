@@ -7,6 +7,7 @@ import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.fastreamextractor.FastreamExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.goodstramextractor.GoodStreamExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
@@ -207,19 +208,54 @@ abstract class CineCalidad :
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val document = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
-        return document.select("#playeroptionsul li[data-option]")
-            .filterNot { it.hasClass("dooplay_player_option_trailer") }
-            .mapNotNull { option ->
-                val url = option.attr("data-option").takeIf { it.startsWith("http") }
-                    ?: return@mapNotNull null
+        return document.playerHosters() + document.downloadHosters()
+    }
+
+    private fun Document.playerHosters(): List<Hoster> = select("#playeroptionsul li[data-option]")
+        .filterNot { it.hasClass("dooplay_player_option_trailer") }
+        .mapNotNull { option ->
+            val url = option.attr("data-option").takeIf { it.startsWith("http") }
+                ?: return@mapNotNull null
+            Hoster(
+                hosterUrl = url,
+                hosterName = option.ownText().ifEmpty { url.toHttpUrl().host },
+            )
+        }
+
+    // The page behind each link has to be opened to know the real one, so they only load when picked.
+    private fun Document.downloadHosters(): List<Hoster> = select("#panel_descarga .linklist a[href*=download=]")
+        .mapNotNull { link ->
+            val item = link.selectFirst("li") ?: return@mapNotNull null
+            val server = item.ownText()
+            val name = listOf(server, item.select("span").text(), "(descarga)")
+                .filter(String::isNotEmpty)
+                .joinToString(" ")
+            if (server.lowercase() in PLAYABLE_DOWNLOADS) {
+                Hoster(hosterUrl = link.absUrl("href"), hosterName = name, lazy = true)
+            } else {
                 Hoster(
-                    hosterUrl = url,
-                    hosterName = option.ownText().ifEmpty { url.toHttpUrl().host },
+                    hosterUrl = link.absUrl("href"),
+                    hosterName = name,
+                    videoList = emptyList(),
+                    internalData = DOWNLOAD_PAGE,
                 )
             }
+        }
+
+    private suspend fun downloadVideos(pageUrl: String, name: String): List<Video> {
+        val downloadHeaders = headers.newBuilder().set("Referer", pageUrl.substringBefore("?")).build()
+        val fileUrl = client.get(pageUrl, downloadHeaders, CacheControl.FORCE_NETWORK).useAsJsoup()
+            .selectFirst("a.link[data-href]")?.attr("data-href")
+            ?: return emptyList()
+        return when {
+            fileUrl.startsWith("magnet:") -> listOf(Video(videoUrl = fileUrl, videoTitle = name))
+            "mega.nz" in fileUrl -> megaExtractor.videosFromUrl(fileUrl)
+            else -> emptyList()
+        }
     }
 
     private val vimeosExtractor by lazy { VimeosExtractor(client, headers) }
+    private val megaExtractor by lazy { MegaExtractor(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val okruExtractor by lazy { OkruExtractor(client) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
@@ -248,6 +284,8 @@ abstract class CineCalidad :
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> = withContext(Dispatchers.IO) {
         val url = hoster.hosterUrl
         val name = hoster.hosterName
+        if (url.toHttpUrl().queryParameter("download") != null) return@withContext downloadVideos(url, name)
+
         val host = url.toHttpUrl().host.lowercase()
         when {
             "vimeos" in host -> vimeosExtractor.videosFromUrl(url, referer = "$baseUrl/", prefix = name)
@@ -346,6 +384,12 @@ abstract class CineCalidad :
     companion object {
         private val EPISODE_REGEX = Regex("""^S(\d+)-E(\d+)$""")
         private val QUALITY_REGEX = Regex("""(\d+)p""")
+
+        private val PLAYABLE_DOWNLOADS = setOf("utorrent", "mega")
+
+        // Marks a hoster as a page to open in the browser: MegaUp and 1fichier make the user wait there,
+        // and MediaFire's file is a rar with a password. Apps that don't know the mark see an empty hoster.
+        private const val DOWNLOAD_PAGE = "download_page"
 
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
