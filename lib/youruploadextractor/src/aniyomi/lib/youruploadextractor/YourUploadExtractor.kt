@@ -15,6 +15,8 @@ class YourUploadExtractor(private val client: OkHttpClient) {
             val baseData = document.selectFirst("script:containsData(jwplayerOptions)")?.data()
             if (!baseData.isNullOrEmpty()) {
                 val basicUrl = baseData.substringAfter("file: '").substringBefore("',")
+                // Deleted files answer with the site's own relative /embed/novideo.mp4
+                if (!basicUrl.startsWith("http")) return@runCatching null
                 val quality = prefix + name
                 listOf(Video(videoUrl = basicUrl, videoTitle = quality, headers = newHeaders))
             } else {

@@ -39,10 +39,10 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
 
         // If id is already an absolute URL, avoid iterating over all DOMAINS and reuse it directly.
         val isAbsoluteId = id.startsWith("https://") || id.startsWith("http://")
-        val domainsToTry = if (isAbsoluteId) listOf("") else DOMAINS
+        // Some files only open at /e/<id> and others only at /<id>.
+        val pageUrls = if (isAbsoluteId) listOf(id) else DOMAINS.flatMap { listOf("https://$it/$id", "https://$it/e/$id") }
 
-        for (domain in domainsToTry) {
-            val fullUrl = UrlUtils.fixUrl(id, "https://$domain") ?: continue
+        for (fullUrl in pageUrls) {
             try {
                 val response = client.newCall(GET(fullUrl, headers)).await()
                 if (!response.isSuccessful) {
@@ -100,6 +100,8 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                     val subtitleList = playlistUtils.fixSubtitles(extractSubtitles(scriptBody!!))
 
                     // The player lists the same stream on several CDNs and switches when one stops answering.
+                    // A dead one can answer with an error page, which extractFromHls returns as the bare url.
+                    var bareVideos = emptyList<Video>()
                     for (masterUrl in masterUrls) {
                         val videos = runCatching {
                             playlistUtils.extractFromHls(
@@ -111,9 +113,10 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                                 subtitleList = subtitleList,
                             )
                         }.getOrDefault(emptyList())
-                        if (videos.isNotEmpty()) return videos
+                        if (videos.any { it.videoUrl != masterUrl }) return videos
+                        bareVideos = bareVideos.ifEmpty { videos }
                     }
-                    return emptyList()
+                    return bareVideos
                 }
             } catch (_: Exception) {
                 if (isAbsoluteId) return emptyList()
