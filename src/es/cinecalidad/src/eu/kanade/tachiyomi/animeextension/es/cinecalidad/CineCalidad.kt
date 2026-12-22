@@ -17,10 +17,10 @@ import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.upstreamextractor.UpstreamExtractor
 import aniyomi.lib.uqloadextractor.UqloadExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
+import aniyomi.lib.vimeosextractor.VimeosExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.vudeoextractor.VudeoExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
-import eu.kanade.tachiyomi.animeextension.es.cinecalidad.extractors.VimeosExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimeUpdateStrategy
@@ -252,11 +252,20 @@ abstract class CineCalidad :
         when {
             "vimeos" in host -> vimeosExtractor.videosFromUrl(url, referer = "$baseUrl/", prefix = name)
 
+            "videoapp" in host -> {
+                // Videoapp only wraps a Vimeos player in an iframe.
+                val wrapperHeaders = headers.newBuilder().set("Referer", "$baseUrl/").build()
+                val playerUrl = client.get(url, wrapperHeaders).useAsJsoup()
+                    .selectFirst("iframe#frame")?.absUrl("src")
+                    ?: return@withContext emptyList()
+                vimeosExtractor.videosFromUrl(playerUrl, referer = "https://$host/", prefix = name)
+            }
+
             "voe" in host -> voeExtractor.videosFromUrl(url, prefix = "$name:")
 
             "ok.ru" in host || "okru" in host -> okruExtractor.videosFromUrl(url, prefix = "$name:")
 
-            "filemoon" in host || "moonplayer" in host -> {
+            "filemoon" in host || "moonplayer" in host || "byse" in host -> {
                 val origin = "https://${url.toHttpUrl().host}"
                 val filemoonHeaders = headers.newBuilder()
                     .set("Origin", origin)

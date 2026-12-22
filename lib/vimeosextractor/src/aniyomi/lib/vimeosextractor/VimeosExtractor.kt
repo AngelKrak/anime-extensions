@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.cinecalidad.extractors
+package aniyomi.lib.vimeosextractor
 
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -91,7 +91,7 @@ class VimeosExtractor(
 
     companion object {
         private const val PLAYBACK_HEADER = "X-XVS-Playback"
-        private val PLAYBACK_GRANT_REGEX = Regex("""XVSPlaybackGuard\.create\((\{[^\}]*\})\)""")
+        private val PLAYBACK_GRANT_REGEX = Regex("""(?:XVSPlaybackGuard\.create\(|"pgRuntimeGrant":)(\{[^}]*\})""")
         private val M3U8_REGEX = Regex("""https?://[^\s'"]+\.m3u8[^\s'"]*""")
     }
 }
