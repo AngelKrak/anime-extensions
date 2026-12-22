@@ -4,7 +4,10 @@ import androidx.preference.PreferenceScreen
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
+import aniyomi.lib.streamwishextractor.StreamWishExtractor
+import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
+import aniyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -17,6 +20,7 @@ import keiyoushi.lib.i18n.Intl
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
+import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.getPreferencesLazy
@@ -67,6 +71,8 @@ abstract class TVAnime :
     }
 
     override fun getFilterList() = filterList(intl)
+
+    override fun homeSections(): List<HomeSection> = homeSections(intl)
 
     private suspend fun catalog(url: String): AnimesPage {
         val document = client.get(url).useAsJsoup()
@@ -176,13 +182,16 @@ abstract class TVAnime :
         val url = hoster.hosterUrl
         val prefix = "${hoster.hosterName.substringBefore(' ')} "
         return when (Server.valueOf(hoster.internalData)) {
-            Server.HLS -> listOf(Video(videoUrl = url, videoTitle = "${prefix}HLS", headers = hlsPlayerHeaders(url)))
+            Server.HLS, Server.VIP -> listOf(Video(videoUrl = url, videoTitle = "$prefix${hoster.internalData}", headers = hlsPlayerHeaders(url)))
             Server.MEGA -> megaExtractor.videosFromUrl(url, prefix)
             Server.TRANSFER -> megaExtractor.videosFromTransferUrl(url, prefix)
             Server.BYSE -> filemoonExtractor.videosFromUrl(url, "${prefix}Byse:", headers)
             Server.VOE -> voeExtractor.videosFromUrl(url, prefix)
             Server.MP4UPLOAD -> mp4uploadExtractor.videosFromUrl(url, headers, prefix)
             Server.UPNSHARE -> unsExtractor.videosFromUrl(url, prefix)
+            Server.STREAMWISH -> streamWishExtractor.videosFromUrl(url) { "${prefix}StreamWish - $it" }
+            Server.VIDHIDE -> vidHideExtractor.videosFromUrl(url) { "${prefix}VidHide - $it" }
+            Server.YOURUPLOAD -> yourUploadExtractor.videoFromUrl(url, headers, prefix = prefix)
         }
     }
 
@@ -199,16 +208,23 @@ abstract class TVAnime :
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val mp4uploadExtractor by lazy { Mp4uploadExtractor(client) }
     private val unsExtractor by lazy { UnsExtractor(client, headers) }
+    private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
+    private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
+    private val yourUploadExtractor by lazy { YourUploadExtractor(client) }
 
     // Byse rotates its domains (byselapuix.com, ...), so it is matched by name instead of by host.
     private enum class Server(val label: String, private val hosts: List<String>, private val hostPrefix: String? = null) {
         HLS("HLS", listOf("player.zilla-networks.com")),
+        VIP("VIP", listOf("dotanborito.net")),
         MEGA("Mega", listOf("mega.nz", "mega.co.nz")),
         TRANSFER("TransferIt", listOf("transfer.it")),
         BYSE("Byse", emptyList(), hostPrefix = "byse"),
         VOE("Voe", listOf("voe.sx")),
         MP4UPLOAD("MP4Upload", listOf("mp4upload.com")),
         UPNSHARE("UPNShare", listOf("uns.bio")),
+        STREAMWISH("StreamWish", listOf("ghbrisk.com", "streamwish.com")),
+        VIDHIDE("VidHide", listOf("ryderjet.com")),
+        YOURUPLOAD("YourUpload", listOf("yourupload.com")),
         ;
 
         companion object {
