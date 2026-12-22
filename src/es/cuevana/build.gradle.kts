@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Cuevana"
-    versionCode = 75
+    versionCode = 76
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -41,4 +41,6 @@ dependencies {
     implementation(project(":lib:voeextractor"))
     implementation(project(":lib:okruextractor"))
     implementation(project(":lib:universalextractor"))
+    implementation(project(":lib:vidaraextractor"))
+    implementation(project(":lib:vidhideextractor"))
 }

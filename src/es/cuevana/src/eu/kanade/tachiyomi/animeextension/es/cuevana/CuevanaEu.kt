@@ -8,6 +8,8 @@ import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
+import aniyomi.lib.vidaraextractor.VidaraExtractor
+import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.animeextension.es.cuevana.models.AnimeEpisodesList
@@ -70,7 +72,7 @@ abstract class CuevanaEu :
         private val SERVER_LIST = arrayOf(
             "Tomatomatela", "YourUpload", "Doodstream", "Okru",
             "Voe", "StreamTape", "StreamWish", "Filemoon",
-            "FileLions",
+            "FileLions", "Vidara",
         )
     }
 
@@ -181,6 +183,11 @@ abstract class CuevanaEu :
 
             embedUrl.contains("wishembed") || embedUrl.contains("streamwish") || embedUrl.contains("wish") -> {
                 StreamWishExtractor(client, headers).videosFromUrl(url) { "$prefix StreamWish:$it" }
+                    // Some files are gone from the StreamWish domains but still served by their mirror
+                    .ifEmpty {
+                        val mirrorUrl = "https://hanerix.com/e/${url.substringAfterLast("/")}"
+                        VidHideExtractor(client, headers).videosFromUrl(mirrorUrl) { "$prefix StreamWish:$it" }
+                    }
             }
 
             // Byse is Filemoon's platform and rotates its hosts: match any host that starts with "byse"
@@ -188,9 +195,13 @@ abstract class CuevanaEu :
                 withContext(Dispatchers.IO) { FilemoonExtractor(client).videosFromUrl(url.toEmbedUrl(), "$prefix Filemoon:") }
             }
 
-            embedUrl.contains("filelions") || embedUrl.contains("lion") -> {
-                StreamWishExtractor(client, headers).videosFromUrl(url, videoNameGen = { "$prefix FileLions:$it" })
+            embedUrl.contains("filelions") || embedUrl.contains("vidhide") -> {
+                // filelions.to and vidhidepro.com answer 404, their files are served by morencius.com
+                val videoUrl = "https://morencius.com/v/${url.substringAfterLast("/")}"
+                VidHideExtractor(client, headers).videosFromUrl(videoUrl) { "$prefix FileLions:$it" }
             }
+
+            embedUrl.contains("vidara") -> VidaraExtractor(client, headers).videosFromUrl(url) { "$prefix Vidara:$it" }
 
             else -> {
                 UniversalExtractor(client).videosFromUrl(url, headers, prefix = prefix)
