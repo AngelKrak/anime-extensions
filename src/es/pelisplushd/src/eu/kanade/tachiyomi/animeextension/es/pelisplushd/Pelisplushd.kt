@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.animeextension.es.pelisplushd
 
+import android.util.Base64
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -9,11 +10,8 @@ import eu.kanade.tachiyomi.multisrc.pelisplus.Filters
 import eu.kanade.tachiyomi.multisrc.pelisplus.PelisPlus
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
-import keiyoushi.network.post
 import keiyoushi.utils.catchingFlatMap
-import keiyoushi.utils.parallelCatchingFlatMap
 import keiyoushi.utils.parseAs
-import keiyoushi.utils.toJsonRequestBody
 import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -22,6 +20,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 @Source
 abstract class Pelisplushd : PelisPlus() {
@@ -29,6 +31,8 @@ abstract class Pelisplushd : PelisPlus() {
     companion object {
         private val REGEX_VIDEO_OPTS = "'(https?://[^']*)'".toRegex()
         private val REGEX_EPISODE_HASH = """s(\d+)-e(\d+)""".toRegex()
+        private val REGEX_LINK_CHALLENGE = """LINK_CHALLENGE = '([^']+)'""".toRegex()
+        private val REGEX_LINK_SALT = """LINK_SALT = '([^']+)'""".toRegex()
     }
 
     override fun popularAnimeSelector(): String = "div.Posters a.Posters-link"
@@ -85,7 +89,7 @@ abstract class Pelisplushd : PelisPlus() {
             else -> movieServers(episodeUrl)
         }
 
-        return servers.catchingFlatMap { server ->
+        return servers.distinctBy { it.url }.catchingFlatMap { server ->
             if (server.url.contains("embed69.org")) {
                 embed69Hosters(server.url)
             } else {
@@ -115,30 +119,49 @@ abstract class Pelisplushd : PelisPlus() {
             .toList()
     }
 
-    private suspend fun embed69Hosters(opt: String): List<Hoster> {
-        val docResponse = client.get(opt, CacheControl.FORCE_NETWORK).useAsJsoup()
-        val cryptoScript = docResponse.selectFirst("script:containsData(let dataLink)")?.data()
-        if (cryptoScript.isNullOrBlank()) {
-            return docResponse.select("li[onclick]")
-                .flatMap { fetchUrls(it.attr("onclick")) }
-                .map { serverHoster(it) }
-        }
+    private suspend fun embed69Hosters(embedUrl: String): List<Hoster> {
+        val document = client.get(embedUrl, CacheControl.FORCE_NETWORK).useAsJsoup()
+        val script = document.selectFirst("script:containsData(let dataLink)")?.data()
+            ?: return playerPageHosters(document)
 
-        val jsLinksMatch = cryptoScript.substringAfter("let dataLink =").substringBefore("];") + "]"
-        return jsLinksMatch.parseAs<List<DataLinkDto>>().parallelCatchingFlatMap { data ->
-            val sortEmbeds = data.sortedEmbeds
-            val payload = DecryptRequestDto(sortEmbeds.mapNotNull { it?.link }).toJsonRequestBody()
-
-            val decryptedLinks = client.post("https://embed69.org/api/decrypt", payload)
-                .parseAs<Embed69Dto>().links
-
-            decryptedLinks.mapNotNull {
-                val link = it.link
-                if (link.isEmpty()) return@mapNotNull null
-                val server = sortEmbeds.getOrNull(it.index)?.servername ?: "Embed69"
-                serverHoster(link, data.videoLanguage ?: "", server)
+        val key = linkKey(script)
+        return script.substringAfter("let dataLink =").substringBefore("];").plus("]")
+            .parseAs<List<DataLinkDto>>()
+            .flatMap { data ->
+                data.sortedEmbeds.filterNotNull().mapNotNull { embed ->
+                    val link = decryptLink(embed.link ?: return@mapNotNull null, key)
+                    serverHoster(link, data.videoLanguage.orEmpty(), embed.servername ?: "Embed69")
+                }
             }
+    }
+
+    // Some embed69 pages list their players in the markup; "uqlink.php" only frames one.
+    private fun playerPageHosters(document: Document): List<Hoster> {
+        val players = document.select("li[data-url]:not([data-download])")
+        if (players.isEmpty()) return document.select("iframe[src]").map { serverHoster(it.absUrl("src")) }
+
+        val languages = document.select("li.SLD_A[data-lang]").associate {
+            it.attr("data-lang") to it.select("img").attr("src").substringAfterLast("/").substringBefore(".")
         }
+        return players.map {
+            val server = it.select("span").text().replace("vox", "voe")
+            serverHoster(it.attr("data-url"), languages[it.attr("data-lang")].orEmpty(), server)
+        }
+    }
+
+    // The same key the embed69 player derives from the constants printed in its page.
+    private fun linkKey(script: String): SecretKeySpec {
+        val seed = listOf(REGEX_LINK_CHALLENGE, REGEX_LINK_SALT)
+            .joinToString("") { it.find(script)!!.groupValues[1] }
+        return SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(seed.toByteArray()), "AES")
+    }
+
+    // The first 16 bytes of an encrypted link are its IV.
+    private fun decryptLink(encrypted: String, key: SecretKeySpec): String {
+        val bytes = Base64.decode(encrypted, Base64.DEFAULT)
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, key, IvParameterSpec(bytes, 0, 16))
+        return String(cipher.doFinal(bytes, 16, bytes.size - 16)).replace("`", "").trim()
     }
 
     override fun searchAnimeUrl(page: Int, query: String, filters: AnimeFilterList): String {
@@ -232,17 +255,5 @@ abstract class Pelisplushd : PelisPlus() {
     private class EpisodeServerDto(
         val name: String = "",
         val url: String,
-    )
-
-    @Serializable
-    private class DecryptRequestDto(private val links: List<String>)
-
-    @Serializable
-    class Embed69Dto(val links: List<Embed69Links>)
-
-    @Serializable
-    class Embed69Links(
-        val index: Int,
-        val link: String,
     )
 }

@@ -154,7 +154,15 @@ abstract class PelisPlus :
 
             "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, headers, prefix = "$prefix ")
 
-            "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$prefix StreamWish:$it" })
+            "streamwish" -> {
+                val videoName = { quality: String -> "$prefix StreamWish:$quality" }
+                // hglink.to only redirects by script, and StreamWish's own domains don't have its files
+                if ("hglink.to" in url) {
+                    vidHideExtractor.videosFromUrl(url.replace("hglink.to", "hanerix.com"), videoNameGen = videoName)
+                } else {
+                    streamWishExtractor.videosFromUrl(url, videoNameGen = videoName)
+                }
+            }
 
             "doodstream" -> doodExtractor.videosFromUrl(url, "$prefix DoodStream")
 
