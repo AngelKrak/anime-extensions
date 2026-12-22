@@ -28,6 +28,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
+import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.addSwitchPreference
@@ -294,6 +295,16 @@ abstract class LegionAnime :
         ExcludeTagFilter("Excluir Genero", checkboxesFrom(GENRES)),
     )
 
+    override fun homeSections() = listOf(
+        HomeSection("Próximos estrenos", filtersWith(ORDER_NEWEST, STATUS_UPCOMING)),
+        HomeSection("Mejor calificados", filtersWith(ORDER_TOP_RATED)),
+    )
+
+    private fun filtersWith(order: String, status: String = "") = getFilterList().apply {
+        getOrderByFilter()?.select(order)
+        getStateFilter()?.select(status)
+    }
+
     private class StateFilter :
         UriPartFilter(
             "Estado",
@@ -331,6 +342,10 @@ abstract class LegionAnime :
 
     private open class UriPartFilter(displayName: String, val vals: Array<Pair<String, String>>) : AnimeFilter.Select<String>(displayName, vals.map { it.first }.toTypedArray()) {
         fun toUriPart() = vals[state].second
+
+        fun select(value: String) {
+            state = vals.indexOfFirst { it.second == value }
+        }
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
@@ -372,5 +387,8 @@ abstract class LegionAnime :
         private const val PREF_LATEST_AIRING_KEY = "latest_only_airing"
         private const val PREF_LATEST_AIRING_DEFAULT = true
         private const val STATUS_AIRING = "1"
+        private const val STATUS_UPCOMING = "3"
+        private const val ORDER_NEWEST = "2"
+        private const val ORDER_TOP_RATED = "6"
     }
 }
