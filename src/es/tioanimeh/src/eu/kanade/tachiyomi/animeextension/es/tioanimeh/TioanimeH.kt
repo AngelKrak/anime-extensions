@@ -1,18 +1,15 @@
 package eu.kanade.tachiyomi.animeextension.es.tioanimeh
 
-import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.mixdropextractor.MixDropExtractor
+import aniyomi.lib.mediafireextractor.MediaFireExtractor
+import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.universalextractor.UniversalExtractor
-import aniyomi.lib.vidguardextractor.VidGuardExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
-import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -22,8 +19,12 @@ import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
 import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.utils.parallelCatchingFlatMapBlocking
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.string
+import keiyoushi.utils.useAsJsoup
+import kotlinx.serialization.json.JsonArray
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
@@ -47,16 +48,13 @@ abstract class TioanimeH :
     companion object {
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
-        private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
+        private val QUALITY_LIST = listOf("1080", "720", "480", "360")
 
         private const val PREF_SERVER_KEY = "preferred_server"
-        private const val PREF_SERVER_DEFAULT = "Voe"
-        private val SERVER_LIST = arrayOf(
-            "YourUpload",
-            "Voe",
-            "VidGuard",
-            "Okru",
-        )
+        private val PREF_SERVER_DEFAULT = Server.YOURUPLOAD.label
+
+        private val PLAYERS_REGEX = Regex("""var videos = (\[.*?]);""")
+        private val RESOLUTION_REGEX = Regex("""(\d+)p""")
     }
 
     // ============================== Popular ===============================
@@ -119,49 +117,48 @@ abstract class TioanimeH :
         }
     }
 
-    /*--------------------------------Video extractors------------------------------------*/
-    private val voeExtractor by lazy { VoeExtractor(client, headers) }
-    private val vidGuardExtractor by lazy { VidGuardExtractor(client) }
-    private val okruExtractor by lazy { OkruExtractor(client) }
-    private val yourUploadExtractor by lazy { YourUploadExtractor(client) }
-    private val mixDropExtractor by lazy { MixDropExtractor(client) }
-    private val universalExtractor by lazy { UniversalExtractor(client) }
-
     // ============================ Video Links =============================
-    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().use(::videosParse).toHosterList()
+    override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
+        val document = client.newCall(GET(baseUrl + episode.url, headers)).awaitSuccess().useAsJsoup()
+        val players = document.selectFirst("script:containsData(var videos =)")?.data()
+            ?.let { PLAYERS_REGEX.find(it) }
+            ?.groupValues?.get(1)?.parseAs<List<JsonArray>>().orEmpty()
+            .map { it[1].string }
+        // The other downloads are the same MEGA file as the player, or dead Zippyshare links
+        val downloads = document.select("a.btn-download[href*=mediafire.com]").map { it.absUrl("href") }
 
-    private fun videosParse(response: Response): List<Video> {
-        val document = response.asJsoup()
-
-        val serverList = document.selectFirst("script:containsData(var videos =)")
-            ?.data()?.substringAfter("var videos = [[")?.substringBefore("]];")
-            ?.replace("\"", "")?.split("],[") ?: return emptyList()
-
-        return serverList.parallelCatchingFlatMapBlocking {
-            val servers = it.split(",")
-            val serverName = servers[0]
-            val serverUrl = servers[1].replace("\\/", "/")
-            when (serverName.lowercase()) {
-                "voe" -> voeExtractor.videosFromUrl(serverUrl)
-                "vidguard" -> vidGuardExtractor.videosFromUrl(serverUrl)
-                "okru" -> okruExtractor.videosFromUrl(serverUrl)
-                "yourupload" -> yourUploadExtractor.videoFromUrl(serverUrl, headers = headers)
-                "mixdrop" -> mixDropExtractor.videosFromUrl(serverUrl)
-                else -> universalExtractor.videosFromUrl(serverUrl, headers)
-            }
+        return (players + downloads).mapNotNull { url ->
+            val server = Server.from(url) ?: return@mapNotNull null
+            Hoster(hosterUrl = url, hosterName = server.label, internalData = server.name)
         }
+    }
+
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+        val url = hoster.hosterUrl
+        return when (Server.valueOf(hoster.internalData)) {
+            Server.YOURUPLOAD -> YourUploadExtractor(client).videoFromUrl(url, headers)
+            Server.VOE -> VoeExtractor(client, headers).videosFromUrl(url)
+            // The site writes the links as /embed/!id!key, an old form of /#!id!key
+            Server.MEGA -> MegaExtractor(client, headers).videosFromUrl(url.replace("/embed/!", "/#!"))
+            Server.MEDIAFIRE -> MediaFireExtractor(client, headers).videosFromUrl(url)
+            Server.OKRU -> OkruExtractor(client).videosFromUrl(url)
+        }
+    }
+
+    override fun List<Hoster>.sortHosters(): List<Hoster> {
+        val preferredServer = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
+        return sortedWith(
+            compareByDescending<Hoster> { it.hosterName == preferredServer }
+                .thenBy { Server.valueOf(it.internalData).ordinal },
+        )
     }
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
-        val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
-        return this.sortedWith(
-            compareBy(
-                { it.videoTitle.contains(server, true) },
-                { it.videoTitle.contains(quality) },
-                { Regex("""(\d+)p""").find(it.videoTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0 },
-            ),
-        ).reversed()
+        return sortedWith(
+            compareByDescending<Video> { it.videoTitle.contains(quality) }
+                .thenByDescending { RESOLUTION_REGEX.find(it.videoTitle)?.groupValues?.get(1)?.toInt() ?: 0 },
+        )
     }
 
     // =============================== Search ===============================
@@ -196,7 +193,7 @@ abstract class TioanimeH :
         description = document.selectFirst("p.sinopsis")!!.ownText()
         genre = document.select("p.genres span.btn.btn-sm.btn-primary.rounded-pill a").joinToString { it.text() }
         thumbnail_url = document.select(".thumb img").attr("abs:src")
-        status = parseStatus(document.select("a.btn.btn-success.btn-block.status").text())
+        status = parseStatus(document.select("a.status").text())
     }
 
     private fun parseStatus(statusString: String): Int = when {
@@ -234,36 +231,23 @@ abstract class TioanimeH :
     override fun getFilterList(): AnimeFilterList = TioAnimeHFilters.getFilterList(origen)
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        ListPreference(screen.context).apply {
-            key = PREF_QUALITY_KEY
-            title = "Preferred quality"
-            entries = QUALITY_LIST
-            entryValues = QUALITY_LIST
-            setDefaultValue(PREF_QUALITY_DEFAULT)
-            summary = "%s"
+        screen.addListPreference(
+            key = PREF_QUALITY_KEY,
+            default = PREF_QUALITY_DEFAULT,
+            title = "Calidad preferida",
+            summary = "%s",
+            entries = QUALITY_LIST.map { "${it}p" },
+            entryValues = QUALITY_LIST,
+        )
 
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
-            }
-        }.also(screen::addPreference)
-
-        ListPreference(screen.context).apply {
-            key = PREF_SERVER_KEY
-            title = "Preferred server"
-            entries = SERVER_LIST
-            entryValues = SERVER_LIST
-            setDefaultValue(PREF_SERVER_DEFAULT)
-            summary = "%s"
-
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
-            }
-        }.also(screen::addPreference)
+        val servers = Server.entries.map { it.label }
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_DEFAULT,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = servers,
+            entryValues = servers,
+        )
     }
 }
