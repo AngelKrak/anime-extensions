@@ -30,6 +30,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
+import keiyoushi.utils.addSwitchPreference
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.Json
@@ -111,10 +112,12 @@ abstract class LegionAnime :
 
     override suspend fun getLatestUpdates(page: Int): AnimesPage = client.newCall(latestRequest(page)).awaitSuccess().use(::latestParse)
 
+    // Sorted by date, the full list opens with dozens of unreleased anime without episodes.
     private fun latestRequest(page: Int): Request {
+        val status = if (preferences.getBoolean(PREF_LATEST_AIRING_KEY, PREF_LATEST_AIRING_DEFAULT)) STATUS_AIRING else ""
         val body = FormBody.Builder().add("apyki", API_KEY).build()
         return POST(
-            "$baseUrl/v2/directories?studio=0&not_genre=&year=&orderBy=2&language=&type=&duration=&search=&letter=0&limit=24&genre=&season=&page=${(page - 1) * 24}&status=",
+            "$baseUrl/v2/directories?studio=0&not_genre=&year=&orderBy=2&language=&type=&duration=&search=&letter=0&limit=24&genre=&season=&page=${(page - 1) * 24}&status=$status",
             headers = headers1,
             body = body,
         )
@@ -154,7 +157,7 @@ abstract class LegionAnime :
         }
     }
 
-    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage = client.newCall(searchRequest(page, query, filters)).awaitSuccess().use(::searchParse)
+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage = client.newCall(searchRequest(page, query, filters)).awaitSuccess().use(::popularParse)
 
     private fun searchRequest(page: Int, query: String, filters: AnimeFilterList): Request {
         val requestBody = FormBody.Builder().add("apyki", API_KEY).build()
@@ -223,27 +226,6 @@ abstract class LegionAnime :
             "season=&" +
             "page=${(page - 1) * itemsPerPage}&" +
             "status=$status"
-    }
-
-    private fun searchParse(response: Response): AnimesPage {
-        val responseJson = json.decodeFromString<JsonObject>(response.asJsoup().body().text())
-        try {
-            val animeArray = responseJson["response"]!!.jsonArray
-            return AnimesPage(
-                animeArray.map {
-                    val animeDetail = it.jsonObject
-                    val animeId = animeDetail["id"]!!.jsonPrimitive.content
-                    SAnime.create().apply {
-                        title = animeDetail["nombre"]!!.jsonPrimitive.content
-                        url = "$baseUrl/v1/episodes/$animeId"
-                        thumbnail_url = AIP.random() + animeDetail["img_url"]!!.jsonPrimitive.content
-                    }
-                },
-                false,
-            )
-        } catch (_: Exception) {
-            return AnimesPage(emptyList(), false)
-        }
     }
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
@@ -361,6 +343,12 @@ abstract class LegionAnime :
             entries = servers,
             entryValues = servers,
         )
+        screen.addSwitchPreference(
+            key = PREF_LATEST_AIRING_KEY,
+            default = PREF_LATEST_AIRING_DEFAULT,
+            title = "Mostrar solo anime en emisión en Latest",
+            summary = "Desactívalo para ver todos, incluidos los próximos estrenos, que aún no tienen episodios",
+        )
     }
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {
@@ -380,5 +368,9 @@ abstract class LegionAnime :
 
         private const val PREF_SERVER_KEY = "preferred_server"
         private val PREF_SERVER_DEFAULT = Server.BYSE.label
+
+        private const val PREF_LATEST_AIRING_KEY = "latest_only_airing"
+        private const val PREF_LATEST_AIRING_DEFAULT = true
+        private const val STATUS_AIRING = "1"
     }
 }
