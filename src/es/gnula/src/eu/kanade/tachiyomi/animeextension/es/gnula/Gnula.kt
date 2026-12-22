@@ -188,7 +188,8 @@ abstract class Gnula :
             Server.DOOD -> doodExtractor.videosFromUrl(embedUrl, lang)
             Server.VIDARA -> vidaraExtractor.videosFromUrl(embedUrl) { "$lang Vidara - $it" }
             Server.FILEMOON -> filemoonExtractor.videosFromUrl(embedUrl.toEmbedUrl(), "$lang Filemoon - ")
-            Server.VIDHIDE -> vidHideExtractor.videosFromUrl(embedUrl) { "$lang VidHide - $it" }
+            // filelions.to answers 404; its files are still served by this VidHide mirror.
+            Server.VIDHIDE -> vidHideExtractor.videosFromUrl(embedUrl.replace("filelions.to", "callistanise.com")) { "$lang VidHide - $it" }
             Server.STREAMTAPE -> streamTapeExtractor.videosFromUrl(embedUrl, "$lang StreamTape")
             Server.NETU -> emptyList()
             null -> universalExtractor.videosFromUrl(embedUrl, headers, prefix = "$lang ")
