@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.animesource
 
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.AnimeHomeSection
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import keiyoushi.annotation.AnikkuOnly
+import keiyoushi.annotation.AnimetailOnly
 
 interface AnimeCatalogueSource : AnimeSource {
 
@@ -47,6 +49,17 @@ interface AnimeCatalogueSource : AnimeSource {
      * Returns the list of filters for the source.
      */
     fun getFilterList(): AnimeFilterList
+
+    /**
+     * Returns the extra rows of the source's home screen, shown after Latest and Browse. Each one is loaded
+     * with [getSearchAnime] (empty query) and its filters.
+     *
+     * The filters of a row must be built from this source's own [getFilterList], keeping its structure:
+     * when a row is opened in Browse the app restores them by serialization against that list, and ignores
+     * the ones that don't match.
+     */
+    @AnimetailOnly
+    fun getHomeSections(): List<AnimeHomeSection> = emptyList()
 
     // KMK -->
 
