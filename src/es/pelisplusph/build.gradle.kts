@@ -6,13 +6,13 @@ plugins {
 
 yuzono {
     name = "PelisPlusPh"
-    versionCode = 84
+    versionCode = 85
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "pelisplus"
 
     source {
         lang = "es"
-        baseUrl = "https://pelisplushd.la"
+        baseUrl = "https://ww6.pelisplushd.to"
     }
 }

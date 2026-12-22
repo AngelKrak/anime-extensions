@@ -104,17 +104,21 @@ abstract class Pelisplusph : PelisPlus() {
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val document = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
-        return document.select(".TbVideoNv li").mapNotNull { videoItem ->
-            val url = videoItem.attr("data-url").ifEmpty { return@mapNotNull null }
-            val langItem = videoItem.attr("data-name")
-            val lang = if (langItem.contains("Subtitulado")) {
-                "[SUB]"
-            } else if (langItem.contains("Latino")) {
-                "[LAT]"
-            } else {
-                "[CAST]"
+        // Movies carry the link in each button; episodes list them apart, in the same order.
+        val episodeLinks = document.select("#link_url span[url]").map { it.attr("url") }
+        return document.select(".TbVideoNv li").mapIndexedNotNull { index, button ->
+            val url = button.attr("data-url").ifEmpty { episodeLinks.getOrNull(index).orEmpty() }
+            val server = button.text()
+            if (url.isEmpty() || server.equals("netu", ignoreCase = true)) return@mapIndexedNotNull null
+
+            val language = button.attr("data-name")
+            val lang = when {
+                language.isEmpty() -> ""
+                language.contains("Subtitulado") -> "[SUB]"
+                language.contains("Latino") -> "[LAT]"
+                else -> "[CAST]"
             }
-            serverHoster(url, lang, videoItem.text())
+            serverHoster(url, lang, server)
         }
     }
 

@@ -180,7 +180,11 @@ abstract class PelisPlus :
 
             "streamtape" -> streamTapeExtractor.videosFromUrl(url, quality = "$prefix StreamTape")
 
-            "vidhide" -> vidHideExtractor.videosFromUrl(url, videoNameGen = { "$prefix - VidHide:$it" })
+            "vidhide" -> {
+                // vidhidepro.com answers 404; its files are still served by this mirror
+                val embedUrl = url.replace("vidhidepro.com", "callistanise.com")
+                vidHideExtractor.videosFromUrl(embedUrl, videoNameGen = { "$prefix - VidHide:$it" })
+            }
 
             "vidguard" -> vidGuardExtractor.videosFromUrl(url, prefix = "$prefix ")
 
