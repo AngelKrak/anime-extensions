@@ -21,11 +21,14 @@ fun filterList(intl: Intl) = AnimeFilterList(
     TagFilter(intl),
 )
 
+const val POPULAR_PATH = "/?sort=popular"
+
 private fun sections(intl: Intl) = arrayOf(
-    intl["section_popular"] to "sort=popular",
-    intl["section_recent"] to "",
-    intl["section_movies_series"] to "type=movie-series",
-    intl["section_anime"] to "type=anime",
+    intl["section_popular"] to POPULAR_PATH,
+    intl["section_featured"] to "/featured",
+    intl["section_all"] to "/",
+    intl["section_movies_series"] to "/?type=movie-series",
+    intl["section_anime"] to "/?type=anime",
 )
 
 private val PROVIDERS = arrayOf(
