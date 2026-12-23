@@ -30,10 +30,12 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
+import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.delegate
+import keiyoushi.utils.firstInstance
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.useAsJsoup
@@ -540,6 +542,20 @@ abstract class Jkanime :
         AnimeFilter.Separator(),
         DayFilter(),
     )
+
+    override fun homeSections() = listOf(
+        homeSection("En emisión") { firstInstance<StateFilter>().select(AIRING) },
+        homeSection("Películas") { firstInstance<TypeFilter>().select(MOVIES) },
+        homeSection("Latino") { firstInstance<CategoryFilter>().select(LATINO) },
+    )
+
+    private fun homeSection(name: String, selection: AnimeFilterList.() -> Unit): HomeSection {
+        val filters = getFilterList().apply {
+            firstInstance<OrderByFilter>().select(BY_POPULARITY)
+            selection()
+        }
+        return HomeSection(name, filters)
+    }
 
     private val SharedPreferences.qualityPref by preferences.delegate(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)
     private val SharedPreferences.serverPref by preferences.delegate(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)

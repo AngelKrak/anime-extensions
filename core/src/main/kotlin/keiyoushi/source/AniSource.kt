@@ -1,4 +1,4 @@
-@file:OptIn(AnimiruOnly::class, AnikkuOnly::class)
+@file:OptIn(AnimiruOnly::class, AnikkuOnly::class, AnimetailOnly::class)
 @file:Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
 
 package keiyoushi.source
@@ -6,6 +6,7 @@ package keiyoushi.source
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.AnimeHomeSection
 import eu.kanade.tachiyomi.animesource.model.AnimeRelation
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.FetchType
@@ -18,8 +19,10 @@ import eu.kanade.tachiyomi.animesource.model.TileInfo
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import keiyoushi.annotation.AnikkuOnly
+import keiyoushi.annotation.AnimetailOnly
 import keiyoushi.annotation.AnimiruOnly
 import keiyoushi.network.get
+import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.Related
 import keiyoushi.source.model.SAnimeSeasonUpdate
 import keiyoushi.source.model.SAnimeUpdate
@@ -126,6 +129,11 @@ abstract class AniSource : AniSourceBase() {
     override fun getEpisodeUrl(episode: SEpisode): String = absolute(episode.url)
 
     private fun absolute(url: String) = if (url.startsWith("http://") || url.startsWith("https://")) url else baseUrl + url
+
+    /** Extra rows for the source's home screen, which only Animetail shows. */
+    protected open fun homeSections(): List<HomeSection> = emptyList()
+
+    final override fun getHomeSections(): List<AnimeHomeSection> = homeSections().map { AnimeHomeSection(it.name, it.filters) }
 
     protected open val hasRelatedAnime: Boolean = false
 

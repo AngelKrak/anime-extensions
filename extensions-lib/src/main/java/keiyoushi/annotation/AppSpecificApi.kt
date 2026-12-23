@@ -9,3 +9,8 @@ annotation class AnimiruOnly
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)
 @Retention(AnnotationRetention.BINARY)
 annotation class AnikkuOnly
+
+/** Only Animetail implements this. Use keiyoushi.source.AniSource. */
+@RequiresOptIn(level = RequiresOptIn.Level.WARNING)
+@Retention(AnnotationRetention.BINARY)
+annotation class AnimetailOnly

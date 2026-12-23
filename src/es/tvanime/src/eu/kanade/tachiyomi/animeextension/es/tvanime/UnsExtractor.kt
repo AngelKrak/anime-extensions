@@ -30,7 +30,8 @@ class UnsExtractor(private val client: OkHttpClient, private val headers: Header
             .build()
         val streams = streamsOf(playerUrl, playerHeaders) ?: return emptyList()
 
-        return listOf("TikTok" to streams.tiktok, "HLS" to streams.hls, "Direct" to streams.direct)
+        // The TikTok playlist often serves placeholder images instead of video, so it goes last.
+        return listOf("HLS" to streams.hls, "Direct" to streams.direct, "TikTok" to streams.tiktok)
             .mapNotNull { (network, playlist) -> playlist?.takeIf(String::isNotBlank)?.let { network to it } }
             .flatMap { (network, playlist) ->
                 runCatching {

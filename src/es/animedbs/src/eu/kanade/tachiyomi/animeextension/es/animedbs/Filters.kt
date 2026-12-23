@@ -3,28 +3,50 @@ package eu.kanade.tachiyomi.animeextension.es.animedbs
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.source.model.HomeSection
 import okhttp3.HttpUrl
+
+private const val AUDIO_PARAMETER = "sub"
+private const val STATUS_PARAMETER = "status"
+private const val TYPE_PARAMETER = "type"
+private const val LATINO = "Lat"
+private const val MOVIE = "Movie"
+private const val COMPLETED = "Completed"
 
 class QueryFilter(
     displayName: String,
-    private val parameter: String,
+    val parameter: String,
     private val options: Array<Pair<String, String>>,
 ) : AnimeFilter.Select<String>(displayName, options.map { it.first }.toTypedArray()) {
     fun applyTo(url: HttpUrl.Builder) {
         val value = options[state].second
         if (value.isNotEmpty()) url.addQueryParameter(parameter, value)
     }
+
+    fun select(value: String) {
+        state = options.indexOfFirst { it.second == value }
+    }
 }
 
 fun filterList(intl: Intl) = AnimeFilterList(
     QueryFilter(intl["filter_order"], "order", orders(intl)),
-    QueryFilter(intl["filter_audio"], "sub", audios(intl)),
-    QueryFilter(intl["filter_status"], "status", statuses(intl)),
-    QueryFilter(intl["filter_type"], "type", types(intl)),
+    QueryFilter(intl["filter_audio"], AUDIO_PARAMETER, audios(intl)),
+    QueryFilter(intl["filter_status"], STATUS_PARAMETER, statuses(intl)),
+    QueryFilter(intl["filter_type"], TYPE_PARAMETER, types(intl)),
     QueryFilter(intl["filter_genre"], "genre", withAll(intl, GENRES)),
     QueryFilter(intl["filter_season"], "season", withAll(intl, SEASONS)),
     QueryFilter(intl["filter_studio"], "studio", withAll(intl, STUDIOS)),
 )
+
+fun homeSections(intl: Intl) = listOf(
+    Triple("section_latino", AUDIO_PARAMETER, LATINO),
+    Triple("section_movies", TYPE_PARAMETER, MOVIE),
+    Triple("section_finished", STATUS_PARAMETER, COMPLETED),
+).map { (name, parameter, value) ->
+    val filters = filterList(intl)
+    filters.filterIsInstance<QueryFilter>().first { it.parameter == parameter }.select(value)
+    HomeSection(intl[name], filters)
+}
 
 fun HttpUrl.Builder.applyFilters(filters: AnimeFilterList) = apply {
     filters.filterIsInstance<QueryFilter>().forEach { it.applyTo(this) }
@@ -346,14 +368,14 @@ private fun withAll(intl: Intl, options: Array<Pair<String, String>>) = arrayOf(
 private fun statuses(intl: Intl) = arrayOf(
     intl["option_all"] to "",
     intl["status_airing"] to "Ongoing",
-    intl["status_finished"] to "Completed",
+    intl["status_finished"] to COMPLETED,
     intl["status_upcoming"] to "Upcoming",
 )
 
 private fun types(intl: Intl) = arrayOf(
     intl["option_all"] to "",
     "TV" to "TV",
-    intl["type_movie"] to "Movie",
+    intl["type_movie"] to MOVIE,
     "OVA" to "OVA",
     "ONA" to "ONA",
     intl["type_special"] to "Special",
@@ -362,7 +384,7 @@ private fun types(intl: Intl) = arrayOf(
 private fun audios(intl: Intl) = arrayOf(
     intl["option_all"] to "",
     intl["language_sub"] to "Sub",
-    intl["language_latino"] to "Lat",
+    intl["language_latino"] to LATINO,
     "SUB/LAT" to "Sub_Lat",
 )
 

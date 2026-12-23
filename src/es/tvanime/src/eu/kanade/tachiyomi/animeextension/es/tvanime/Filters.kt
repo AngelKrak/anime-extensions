@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.animeextension.es.tvanime
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.source.model.HomeSection
+import keiyoushi.utils.firstInstance
 import okhttp3.HttpUrl
 
 open class QueryFilter(
@@ -10,6 +12,10 @@ open class QueryFilter(
     private val parameter: String,
     private val options: Array<Pair<String, String>>,
 ) : AnimeFilter.Select<String>(displayName, options.map { it.first }.toTypedArray()) {
+    fun select(value: String) {
+        state = options.indexOfFirst { it.second == value }
+    }
+
     fun applyTo(url: HttpUrl.Builder) {
         val value = options[state].second
         if (value.isNotEmpty()) url.addQueryParameter(parameter, value)
@@ -42,10 +48,29 @@ fun HttpUrl.Builder.applyFilters(filters: AnimeFilterList) = apply {
     filters.filterIsInstance<YearFilter>().forEach { it.applyTo(this) }
 }
 
+private const val MOVIE = "Película"
+private const val AIRING = "airing"
+private const val BY_RATING = "rating"
+private const val ROMANCE = "romance"
+
+fun homeSections(intl: Intl) = listOf(
+    homeSection(intl, "section_airing") { firstInstance<StatusFilter>().select(AIRING) },
+    homeSection(intl, "section_movies") { firstInstance<TypeFilter>().select(MOVIE) },
+    homeSection(intl, "section_romance") { firstInstance<GenreFilter>().select(ROMANCE) },
+)
+
+private fun homeSection(intl: Intl, name: String, selection: AnimeFilterList.() -> Unit): HomeSection {
+    val filters = filterList(intl).apply {
+        firstInstance<SortFilter>().select(BY_RATING)
+        selection()
+    }
+    return HomeSection(intl[name], filters)
+}
+
 private fun types(intl: Intl) = arrayOf(
     intl["option_all"] to "",
     "TV Anime" to "TV Anime",
-    intl["type_movie"] to "Película",
+    intl["type_movie"] to MOVIE,
     "OVA" to "OVA",
     "ONA" to "ONA",
     intl["type_special"] to "Especial",
@@ -53,14 +78,14 @@ private fun types(intl: Intl) = arrayOf(
 
 private fun statuses(intl: Intl) = arrayOf(
     intl["option_all"] to "",
-    intl["status_airing"] to "airing",
+    intl["status_airing"] to AIRING,
     intl["status_finished"] to "finished",
     intl["status_upcoming"] to "upcoming",
 )
 
 private fun sorts(intl: Intl) = arrayOf(
     intl["sort_default"] to "",
-    intl["sort_rating"] to "rating",
+    intl["sort_rating"] to BY_RATING,
     intl["sort_newest"] to "newest",
     intl["sort_oldest"] to "oldest",
     intl["sort_title"] to "title",

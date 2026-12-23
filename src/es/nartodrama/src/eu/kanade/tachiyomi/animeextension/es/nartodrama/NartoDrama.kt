@@ -89,6 +89,8 @@ abstract class NartoDrama : AniSource() {
 
     override fun getFilterList() = filterList(intl)
 
+    override fun homeSections() = homeSections(intl)
+
     private suspend fun catalog(url: HttpUrl.Builder, page: Int): AnimesPage {
         val document = client.get(url.addQueryParameter("page", page.toString()).build()).asJsoup()
         val animes = document.select("article.card").mapNotNull(::cardToSAnime)

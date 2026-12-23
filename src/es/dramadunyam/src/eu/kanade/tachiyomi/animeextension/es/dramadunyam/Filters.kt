@@ -3,9 +3,15 @@ package eu.kanade.tachiyomi.animeextension.es.dramadunyam
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import keiyoushi.lib.i18n.Intl
+import keiyoushi.source.model.HomeSection
+import keiyoushi.utils.firstInstance
 
 open class OptionFilter(displayName: String, private val options: Array<Pair<String, String>>) : AnimeFilter.Select<String>(displayName, options.map { it.first }.toTypedArray()) {
     val value get() = options[state].second
+
+    fun select(value: String) {
+        state = options.indexOfFirst { it.second == value }
+    }
 }
 
 /** Site sections. Values starting with `ranking:` map to the ranking period; the rest are `/api/series` types. */
@@ -21,17 +27,28 @@ fun filterList(intl: Intl) = AnimeFilterList(
 )
 
 const val RANKING_PREFIX = "ranking:"
+private const val NEW = "yeni"
+private const val DUBBED = "dublaj"
+private const val MOST_VIEWED_MONTH = "bu-ay"
+private const val MONTHLY_RANKING = "${RANKING_PREFIX}ay"
+
+fun homeSections(intl: Intl) = listOf(
+    "section_new" to NEW,
+    "section_ranking_month" to MONTHLY_RANKING,
+    "section_most_viewed_month" to MOST_VIEWED_MONTH,
+    "section_dubbed" to DUBBED,
+).map { (name, section) -> HomeSection(intl[name], filterList(intl).apply { firstInstance<SectionFilter>().select(section) }) }
 
 private fun sections(intl: Intl) = arrayOf(
     intl["section_popular"] to "populer",
-    intl["section_new"] to "yeni",
-    intl["section_dubbed"] to "dublaj",
+    intl["section_new"] to NEW,
+    intl["section_dubbed"] to DUBBED,
     intl["section_most_viewed_today"] to "bugun",
-    intl["section_most_viewed_month"] to "bu-ay",
+    intl["section_most_viewed_month"] to MOST_VIEWED_MONTH,
     intl["section_all"] to "tumu",
     intl["section_ranking_day"] to "${RANKING_PREFIX}gun",
     intl["section_ranking_week"] to "${RANKING_PREFIX}hafta",
-    intl["section_ranking_month"] to "${RANKING_PREFIX}ay",
+    intl["section_ranking_month"] to MONTHLY_RANKING,
 )
 
 private val PLATFORMS = arrayOf(
