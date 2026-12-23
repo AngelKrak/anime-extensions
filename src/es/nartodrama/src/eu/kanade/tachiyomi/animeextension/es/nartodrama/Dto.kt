@@ -11,6 +11,7 @@ class ProviderSectionsDto(val sections: List<ProviderSectionDto> = emptyList())
 @Serializable
 class ProviderSectionDto(
     @SerialName("tab_key") val tabKey: String,
+    @SerialName("tab_label") val label: String,
     val items: List<ProviderItemDto> = emptyList(),
 )
 

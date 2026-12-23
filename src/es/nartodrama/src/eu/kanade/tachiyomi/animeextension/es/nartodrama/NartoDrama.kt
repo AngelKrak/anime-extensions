@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.nartodrama
 
+import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -14,10 +16,15 @@ import keiyoushi.network.addCookie
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
+import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
 import keiyoushi.utils.firstInstance
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parallelMapNotNull
 import keiyoushi.utils.parseAs
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.CacheControl
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -32,7 +39,9 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 @Source
-abstract class NartoDrama : AniSource() {
+abstract class NartoDrama :
+    AniSource(),
+    ConfigurableAnimeSource {
 
     // The site has no listing by date: whatever the sort value, it returns the popular one.
     override val supportsLatest = false
@@ -45,6 +54,12 @@ abstract class NartoDrama : AniSource() {
             classLoader = this::class.java.classLoader!!,
         )
     }
+
+    private val preferences by getPreferencesLazy()
+
+    private val siteLanguage get() = preferences.getString(PREF_LANGUAGE_KEY, DEFAULT_LANGUAGE)!!
+
+    private val homeProvider get() = preferences.getString(PREF_PROVIDER_KEY, DEFAULT_PROVIDER)!!
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
         .addCookie(COOKIE_CHECK_NAME to cookieCheckValue)
@@ -68,7 +83,7 @@ abstract class NartoDrama : AniSource() {
     }
 
     // The server answers 502 to some pages when lang isn't the first parameter.
-    private fun siteUrl(path: String, language: String = LANG) = "$baseUrl${path.substringBefore('?')}?lang=$language".toHttpUrl().newBuilder().withQueryOf(path)
+    private fun siteUrl(path: String, language: String = siteLanguage) = "$baseUrl${path.substringBefore('?')}?lang=$language".toHttpUrl().newBuilder().withQueryOf(path)
 
     override suspend fun getPopularAnime(page: Int): AnimesPage = catalog(siteUrl(POPULAR_PATH), page)
 
@@ -76,26 +91,36 @@ abstract class NartoDrama : AniSource() {
         if (query.isNotBlank()) {
             return catalog(siteUrl("/search").addQueryParameter("q", query.trim()), page)
         }
+        val homeTab = filters.firstInstance<HomeTabFilter>().position
         val provider = filters.firstInstance<ProviderFilter>().value
         val genre = filters.firstInstance<GenreFilter>().value
         val tag = filters.firstInstance<TagFilter>().value
         return when {
-            provider.isNotEmpty() -> providerCatalog(provider, page)
+            homeTab != null -> homeTabCatalog(homeTab, page)
+            provider.isNotEmpty() -> providerCatalog(providerTabs(provider), page)
             genre.isNotEmpty() -> catalog(siteUrl("/genre/$genre"), page)
             tag.isNotEmpty() -> catalog(siteUrl("/tag/$tag"), page)
             else -> catalog(siteUrl(filters.firstInstance<SectionFilter>().value), page)
         }
     }
 
-    override fun getFilterList() = filterList(intl)
+    override fun getFilterList() = filterList(intl, siteLanguage, homeProvider, knownHomeTabs()?.sections.orEmpty())
 
-    override fun homeSections() = homeSections(intl)
+    override fun homeSections(): List<HomeSection> {
+        val tabs = try {
+            runBlocking { withTimeout(HOME_TABS_TIMEOUT_MILLIS) { homeTabs() } }.sections
+        } catch (_: Exception) {
+            // The rows that don't depend on the platform still work without its tabs.
+            emptyList()
+        }
+        return homeSections(intl, tabs, ::getFilterList)
+    }
 
     private suspend fun catalog(url: HttpUrl.Builder, page: Int): AnimesPage {
         val document = client.get(url.addQueryParameter("page", page.toString()).build()).asJsoup()
         val animes = document.select("article.card").mapNotNull(::cardToSAnime)
         // Search results have no pager, so a full page is the only hint that more exist.
-        val hasNextPage = document.selectFirst("a.pager-link[href]:contains(Siguiente)") != null ||
+        val hasNextPage = document.selectFirst(".pager > a.pager-link[href]:last-child") != null ||
             (url.build().encodedPath == "/search" && animes.size >= SEARCH_PAGE_SIZE)
         return AnimesPage(animes, hasNextPage)
     }
@@ -111,21 +136,43 @@ abstract class NartoDrama : AniSource() {
         }
     }
 
-    private suspend fun providerCatalog(provider: String, page: Int): AnimesPage {
-        var url = providerUrl(provider, LANG)
-        var firstPage = providerSections(url.build())
-        // Some platforms have nothing in Spanish, but their English titles open and play the same way.
-        if (firstPage.all { it.items.isEmpty() }) {
-            url = providerUrl(provider, FALLBACK_LANG)
-            firstPage = providerSections(url.build())
-        }
-        if (page == 1) return AnimesPage(firstPage.toAnimes(), firstPage.any { it.items.isNotEmpty() })
+    @Volatile
+    private var lastHomeTabs: ProviderTabs? = null
+
+    /** The tabs of the platform chosen in the settings, if they were loaded a short while ago. */
+    private fun knownHomeTabs() = lastHomeTabs?.takeIf {
+        it.provider == homeProvider && it.language == siteLanguage && System.currentTimeMillis() - it.loadedAt < HOME_TABS_MAX_AGE_MILLIS
+    }
+
+    // One response holds every tab, so the rows of the home screen share it.
+    private suspend fun homeTabs() = knownHomeTabs() ?: providerTabs(homeProvider).also { lastHomeTabs = it }
+
+    private suspend fun homeTabCatalog(position: Int, page: Int): AnimesPage {
+        val tabs = homeTabs()
+        val tab = tabs.sections.getOrNull(position) ?: return AnimesPage(emptyList(), false)
+        return providerCatalog(tabs, page, listOf(tab))
+    }
+
+    private suspend fun providerTabs(provider: String): ProviderTabs {
+        val language = siteLanguage
+        val url = providerUrl(provider, language).build()
+        val sections = providerSections(url)
+        if (language == FALLBACK_LANGUAGE || sections.any { it.items.isNotEmpty() }) return ProviderTabs(provider, language, url, sections)
+        // Some platforms have nothing in the chosen language, but their English titles open and play the same way.
+        val fallbackUrl = providerUrl(provider, FALLBACK_LANGUAGE).build()
+        return ProviderTabs(provider, language, fallbackUrl, providerSections(fallbackUrl))
+    }
+
+    private suspend fun providerCatalog(tabs: ProviderTabs, page: Int, shown: List<ProviderSectionDto> = tabs.sections): AnimesPage {
+        val firstPage = shown.toAnimes()
+        if (page == 1) return AnimesPage(firstPage, firstPage.isNotEmpty())
 
         // Each provider tab pages on its own, keyed by an id only the first page reveals.
-        firstPage.forEach { url.addQueryParameter("tab_pages[${it.tabKey}]", page.toString()) }
+        val url = tabs.url.newBuilder().apply { shown.forEach { addQueryParameter("tab_pages[${it.tabKey}]", page.toString()) } }.build()
+        val shownKeys = shown.map { it.tabKey }
         // Providers without pagination answer every page with the first one.
-        val knownUrls = firstPage.toAnimes().map { it.url }.toSet()
-        val animes = providerSections(url.build()).toAnimes().filter { it.url !in knownUrls }
+        val knownUrls = firstPage.map { it.url }.toSet()
+        val animes = providerSections(url).filter { it.tabKey in shownKeys }.toAnimes().filter { it.url !in knownUrls }
         return AnimesPage(animes, animes.isNotEmpty())
     }
 
@@ -229,13 +276,16 @@ abstract class NartoDrama : AniSource() {
 
     private val probeClient by lazy { network.client.newBuilder().callTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS).build() }
 
-    /** Spanish first, then English. The selected language, which may be any other, also has a direct url that fails less. */
-    private fun subtitleTracks(item: EpisodeItemDto): List<Track> = item.subtitles.orEmpty()
-        .sortedBy { subtitle -> SUBTITLE_PRIORITY.indexOf(subtitle.language.substringBefore('-')).takeIf { it >= 0 } ?: SUBTITLE_PRIORITY.size }
-        .mapNotNull { subtitle ->
-            val direct = item.directSubtitleUrl?.takeIf { it.isNotEmpty() && subtitle.url == item.subtitleUrl }
-            absoluteUrl(direct ?: subtitle.url)?.let { Track(it, subtitle.label) }
-        }
+    /** The language of the settings first, then Spanish and English. The selected language, which may be any other, also has a direct url that fails less. */
+    private fun subtitleTracks(item: EpisodeItemDto): List<Track> {
+        val priority = listOf(siteLanguage.substringBefore('-')) + SUBTITLE_PRIORITY
+        return item.subtitles.orEmpty()
+            .sortedBy { subtitle -> priority.indexOf(subtitle.language.substringBefore('-')).takeIf { it >= 0 } ?: priority.size }
+            .mapNotNull { subtitle ->
+                val direct = item.directSubtitleUrl?.takeIf { it.isNotEmpty() && subtitle.url == item.subtitleUrl }
+                absoluteUrl(direct ?: subtitle.url)?.let { Track(it, subtitle.label) }
+            }
+    }
 
     private fun absoluteUrl(url: String?) = url?.takeIf { it.isNotEmpty() }?.let { baseUrl.toHttpUrl().resolve(it)?.toString() }
 
@@ -254,9 +304,43 @@ abstract class NartoDrama : AniSource() {
         }
     }
 
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_LANGUAGE_KEY,
+            default = DEFAULT_LANGUAGE,
+            title = intl["pref_language"],
+            summary = "%s",
+            entries = LANGUAGES.map { it.first },
+            entryValues = LANGUAGES.map { it.second },
+        )
+        screen.addListPreference(
+            key = PREF_PROVIDER_KEY,
+            default = DEFAULT_PROVIDER,
+            title = intl["pref_provider"],
+            summary = "%s",
+            entries = PROVIDERS.map { it.first },
+            entryValues = PROVIDERS.map { it.second },
+        )
+    }
+
+    /** The tabs [provider] shows when the site is in [language], with the url that pages them. */
+    private class ProviderTabs(
+        val provider: String,
+        val language: String,
+        val url: HttpUrl,
+        val sections: List<ProviderSectionDto>,
+    ) {
+        val loadedAt = System.currentTimeMillis()
+    }
+
     companion object {
-        private const val LANG = "es-ES"
-        private const val FALLBACK_LANG = "en-US"
+        private const val PREF_LANGUAGE_KEY = "pref_site_language"
+        private const val DEFAULT_LANGUAGE = "es-ES"
+        private const val FALLBACK_LANGUAGE = "en-US"
+        private const val PREF_PROVIDER_KEY = "pref_home_provider"
+        private const val DEFAULT_PROVIDER = "anyreel"
+        private const val HOME_TABS_TIMEOUT_MILLIS = 10_000L
+        private const val HOME_TABS_MAX_AGE_MILLIS = 10 * 60 * 1000L
         private const val BROWSER_CHECK_PEEK = 2048L
         private const val COOKIE_CHECK_NAME = "nd_ck"
         private const val SEARCH_PAGE_SIZE = 24
