@@ -28,5 +28,4 @@ dependencies {
     implementation(project(":lib:megaextractor"))
     implementation(project(":lib:streamtapeextractor"))
     implementation(project(":lib:universalextractor"))
-    implementation(project(":lib:filemoonextractor"))
 }
