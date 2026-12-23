@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Cineplus123"
-    versionCode = 24
+    versionCode = 26
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "dooplay"

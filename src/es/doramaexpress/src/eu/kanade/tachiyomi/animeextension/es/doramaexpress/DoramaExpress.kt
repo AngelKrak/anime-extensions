@@ -189,7 +189,7 @@ abstract class DoramaExpress :
                 .filterNot { it.videoUrl.toHttpUrl().host == VIDHIDE_MIRROR }
             // dsvplay.com no longer resolves, but doodstream.com redirects to the current domain
             Server.DOOD -> doodExtractor.videosFromUrl(url.replace("dsvplay.com", "doodstream.com"), name)
-            Server.ABYSS -> abyssExtractor.videosFromUrl(url, referer).map { it.copy(videoTitle = "$name - ${it.videoTitle}") }
+            Server.ABYSS -> abyssExtractor.videosFromUrl(url, "$name - ")
             // The same goes for luluvdo.com and lulustream.com
             Server.LULU -> luluExtractor.videosFromUrl("https://lulustream.com/e/${url.toHttpUrl().pathSegments.last()}", "$name ")
             Server.MIXDROP -> mixDropExtractor.videosFromUrl(url, prefix = "$name ")

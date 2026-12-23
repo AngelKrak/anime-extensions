@@ -6,10 +6,10 @@ plugins {
 
 yuzono {
     name = "WatchAnimeWorld"
-    className = "WatchAnimeWorld"
-    versionCode = 47
+    versionCode = 39
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
+    theme = "animestream"
 
     source {
         lang = "hi"
@@ -18,7 +18,7 @@ yuzono {
 }
 
 dependencies {
+    implementation(project(":lib:abyssextractor"))
     implementation(project(":lib:episodemetadatafetcher"))
-    implementation(project(":lib:cloudflareinterceptor"))
     implementation(project(":lib:playlistutils"))
 }

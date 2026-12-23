@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Anime Blkom"
-    versionCode = 34
+    versionCode = 36
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

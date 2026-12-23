@@ -54,7 +54,7 @@ libs, bloque `yuzono { }` e iconos). El crédito es de sus autores.
 
 De [ProjectNox-org/anime-fonte-extensoes](https://github.com/ProjectNox-org/anime-fonte-extensoes):
 
-- **Portugués (BR)** (28): Anikatsu, Anikyuu, AnimePlay, Animes HD, Animes Tokyo, AnimesOnline Blue, AnimesOnlines Net, AnimesROLL, AnimeXHD, Animy, Anistream, Aniture PT, Berry Animes, CineVEO, DarkMahou, HypeTv, New Reiwa, Pobreflix Irish, Rede Canais, RedeToons, Saimo TV, SeriesFlixNow, Startflix, Streamberry, Tomato, TopAnimes, WatchAnimeHentai, YUMEFREE
+- **Portugués (BR)** (27): Anikatsu, Anikyuu, AnimePlay, Animes HD, Animes Tokyo, AnimesOnline Blue, AnimesOnlines Net, AnimesROLL, AnimeXHD, Animy, Anistream, Aniture PT, Berry Animes, CineVEO, DarkMahou, HypeTv, New Reiwa, Pobreflix Irish, Rede Canais, RedeToons, Saimo TV, Startflix, Streamberry, Tomato, TopAnimes, WatchAnimeHentai, YUMEFREE
 
 Las versiones de Nox de Animes Digital y DattebayoBR, que arreglan la reproducción y añaden filtros,
 reemplazan a las de yuzono.

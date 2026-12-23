@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Arab Seed"
-    versionCode = 40
+    versionCode = 42
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

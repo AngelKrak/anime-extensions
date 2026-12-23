@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Hentaila"
-    versionCode = 58
+    versionCode = 60
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 

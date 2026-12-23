@@ -206,7 +206,7 @@ abstract class TuDorama :
             Server.EARNVIDS -> vidHideExtractor.videosFromUrl(url) { "$label - $it" }
             Server.PIXELDRAIN -> pixelDrainExtractor.videosFromUrl(url, "$label ")
             Server.VOE -> voeExtractor.videosFromUrl(url, "$label ")
-            Server.ABYSS -> abyssExtractor.videosFromUrl(url, "$baseUrl/")
+            Server.ABYSS -> abyssExtractor.videosFromUrl(url)
             null -> universalExtractor.videosFromUrl(url, headers, prefix = "$label ")
         }
     }

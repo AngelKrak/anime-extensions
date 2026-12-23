@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Animerco"
-    versionCode = 67
+    versionCode = 69
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

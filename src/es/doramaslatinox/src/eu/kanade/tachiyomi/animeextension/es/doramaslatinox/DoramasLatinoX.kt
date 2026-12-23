@@ -146,7 +146,6 @@ abstract class DoramasLatinoX :
         return Hoster(
             hosterUrl = url,
             hosterName = listOfNotNull(server.label, language).joinToString(" · "),
-            internalData = pageUrl,
         )
     }
 
@@ -161,7 +160,6 @@ abstract class DoramasLatinoX :
             Hoster(
                 hosterUrl = link.absUrl("href"),
                 hosterName = (listOf("Descarga", server.label) + details).joinToString(" · "),
-                internalData = document.location(),
                 lazy = true,
             )
         }
@@ -173,7 +171,7 @@ abstract class DoramasLatinoX :
         } else {
             hoster.hosterUrl
         }
-        return serverExtractor.videosFromUrl(url, referer = hoster.internalData).sortVideos()
+        return serverExtractor.videosFromUrl(url).sortVideos()
     }
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {

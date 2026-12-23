@@ -56,9 +56,9 @@ class ServerExtractor(private val client: OkHttpClient, private val headers: Hea
     private val dailymotionExtractor by lazy { DailymotionExtractor(client, headers) }
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
 
-    suspend fun videosFromUrl(url: String, referer: String): List<Video> = withContext(Dispatchers.IO) {
+    suspend fun videosFromUrl(url: String): List<Video> = withContext(Dispatchers.IO) {
         when (Server.of(url)) {
-            Server.ABYSS -> abyssExtractor.videosFromUrl(url, referer)
+            Server.ABYSS -> abyssExtractor.videosFromUrl(url)
             // dsvplay.com no longer resolves, but doodstream.com redirects to the current domain
             Server.DOOD -> doodExtractor.videosFromUrl(url.replace("/d/", "/e/").replace("dsvplay.com", "doodstream.com"))
             Server.OKRU -> okruExtractor.videosFromUrl(url)

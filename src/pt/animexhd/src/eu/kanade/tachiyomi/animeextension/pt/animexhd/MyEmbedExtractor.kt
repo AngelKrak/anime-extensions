@@ -8,8 +8,6 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.utils.parseAs
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import okhttp3.Headers
@@ -18,7 +16,7 @@ import okhttp3.OkHttpClient
 
 internal class MyEmbedExtractor(private val client: OkHttpClient, private val headers: Headers) {
     private val blogger = BloggerExtractor(client)
-    private val fireplayer = FireplayerExtractor(client)
+    private val fireplayer = FireplayerExtractor(client, headers)
 
     suspend fun videosFromUrl(frame: String): List<Video> {
         if (frame.toHttpUrlOrNull()?.host != "myembed.biz") return emptyList()
@@ -86,9 +84,7 @@ internal class MyEmbedExtractor(private val client: OkHttpClient, private val he
                                 Video(videoUrl = video.videoUrl, videoTitle = "MyEmbed - $language - $quality (Blogger)", headers = mediaHeaders)
                             }
                         }
-                        "embedplayer2.xyz" -> withContext(Dispatchers.IO) {
-                            fireplayer.videosFromUrl(option.embed, videoNameGen = { "MyEmbed - $language - $it (VIP)" })
-                        }
+                        "embedplayer2.xyz" -> fireplayer.videosFromUrl(option.embed, siteUrl = nested.toString(), prefix = "MyEmbed - $language - VIP - ")
                         else -> emptyList() // Superflix currently presents a Cloudflare block, including in the browser.
                     }
                 }.orEmpty()

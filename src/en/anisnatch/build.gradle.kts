@@ -6,18 +6,22 @@ plugins {
 
 yuzono {
     name = "AniSnatch"
-    className = "AniSnatch"
-    versionCode = 32
-    contentWarning = ContentWarning.SAFE
+    versionCode = 33
+    contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://anisnatch.top"
+        baseUrl = "https://anisnatch.cz"
+    }
+
+    deeplink {
+        path("/anime/..*")
+        path("/watch/..*")
     }
 }
 
 dependencies {
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:m3u8server"))
+    implementation(project(":lib:megaplayextractor"))
 }

@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "AnimeLek"
-    versionCode = 43
+    versionCode = 45
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
