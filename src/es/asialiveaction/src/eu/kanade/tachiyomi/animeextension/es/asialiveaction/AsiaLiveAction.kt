@@ -184,11 +184,10 @@ abstract class AsiaLiveAction :
         val hosters = options.mapNotNull { option ->
             Server.fromUrl(option.url)?.let { HosterInfo(option.url, option.language, it) }
         }
-        val unsupported = options.filter { Server.fromUrl(it.url) == null }.mapNotNull { it.toBrowserHoster() }
 
         val preferredLanguage = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
         val preferredServer = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
-        val players = hosters
+        return hosters
             .sortedWith(
                 compareByDescending<HosterInfo> { it.language.equals(preferredLanguage, true) }
                     .thenByDescending { it.server.label.equals(preferredServer, true) }
@@ -206,36 +205,6 @@ abstract class AsiaLiveAction :
                     lazy = index >= EAGER_HOSTERS,
                 )
             }
-        return players + unsupported + document.downloadHosters()
-    }
-
-    // Every download goes through a link shortener with a wait, so the app can only open it in the browser.
-    // The modal has one list per language, in the same order as the player tabs.
-    private fun Document.downloadHosters(): List<Hoster> {
-        val languages = select("div.tab-idioma span[class*=idioma-]").map { it.text() }
-        val lists = select("#download-modal ul")
-        return lists.flatMapIndexed { index, list ->
-            val language = languages.getOrNull(index)?.takeIf { languages.size == lists.size }
-            // The VIP button has no link, only the real downloads point to the shortener
-            list.select("a[href*=/foxgod/]").map { link ->
-                Hoster(
-                    hosterUrl = link.absUrl("href"),
-                    hosterName = listOfNotNull(language, "${link.text()} (descarga)").joinToString(" - "),
-                    videoList = emptyList(),
-                    internalData = DOWNLOAD_PAGE,
-                )
-            }
-        }
-    }
-
-    private fun PlayerOption.toBrowserHoster(): Hoster? {
-        val host = url.toHttpUrlOrNull()?.host?.removePrefix("www.") ?: return null
-        return Hoster(
-            hosterUrl = url,
-            hosterName = listOf(language, "$host (navegador)").filter { it.isNotEmpty() }.joinToString(" - "),
-            videoList = emptyList(),
-            internalData = DOWNLOAD_PAGE,
-        )
     }
 
     private class PlayerOption(val url: String, val language: String)
@@ -368,7 +337,6 @@ abstract class AsiaLiveAction :
         private val SERVER_LIST = Server.entries.map { it.label }.toTypedArray()
 
         private const val EAGER_HOSTERS = 2
-        private const val DOWNLOAD_PAGE = "download_page"
 
         private val EPISODE_PATHS = setOf("e", "f")
         private val ENTRY_PATHS = setOf("tv", "pelicula")
