@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.animeav1
+package aniyomi.lib.byseplayer
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -19,31 +19,38 @@ import okhttp3.Headers
 /**
  * Byse only hands out links after the viewer presses play in its web player, so its videos are
  * listed unresolved and [resolve] opens that player when one is about to be played.
+ *
+ * @param extensionPackage application ID of the extension, which owns the player window.
  */
-class ByseExtractor {
+class BysePlayer(private val extensionPackage: String) {
 
-    fun videosFromUrl(url: String, prefix: String): List<Video> = listOf(
-        Video(videoTitle = "${prefix}Byse (pide pulsar play)", internalData = url, initialized = false),
+    /** @param referer page that embeds the player. */
+    fun videosFromUrl(url: String, referer: String, prefix: String = ""): List<Video> = listOf(
+        Video(
+            videoTitle = "${prefix}Byse (pide pulsar play)",
+            headers = Headers.headersOf("Referer", referer),
+            internalData = url,
+            initialized = false,
+        ),
     )
 
     fun handles(video: Video): Boolean = !video.initialized && video.videoTitle.contains("Byse")
 
     /**
-     * @param referer page that embeds the player.
      * @return the playable video, or null if the viewer closed the player.
      * @throws IllegalStateException if the player can't be shown.
      */
-    suspend fun resolve(video: Video, referer: String): Video? {
+    suspend fun resolve(video: Video): Video? {
         check(isAppOnScreen()) { "Byse necesita que pulses play con la app abierta" }
 
         val answer = CompletableDeferred<Bundle>()
         val receiver = Handler(Looper.getMainLooper()) { message -> answer.complete(message.data) }
         val player = Intent()
-            .setClassName(EXTENSION_PACKAGE, BysePlayerActivity::class.java.name)
+            .setClassName(extensionPackage, BysePlayerActivity::class.java.name)
             // NO_USER_ACTION keeps the app's player from going into picture-in-picture
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(BysePlayerActivity.EXTRA_URL, video.internalData)
-            .putExtra(BysePlayerActivity.EXTRA_REFERER, referer)
+            .putExtra(BysePlayerActivity.EXTRA_REFERER, video.headers?.get("Referer"))
             .putExtra(BysePlayerActivity.EXTRA_REPLY_TO, Messenger(receiver))
         val appReturn = AppReturn()
         applicationContext.registerActivityLifecycleCallbacks(appReturn)
@@ -89,8 +96,6 @@ class ByseExtractor {
     }
 
     private companion object {
-        const val EXTENSION_PACKAGE = "eu.kanade.tachiyomi.animeextension.es.animeav1"
-
         // Only for a window that dies without answering: closing it always sends a reply
         const val VIEWER_TIMEOUT_MS = 15 * 60_000L
     }

@@ -17,7 +17,7 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib:filemoonextractor"))
+    implementation(project(":lib:byseplayer"))
     implementation(project(":lib:luluextractor"))
     implementation(project(":lib:voeextractor"))
 }

@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.animeav1;
+package aniyomi.lib.byseplayer;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -15,6 +15,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.Collections;
@@ -51,7 +52,7 @@ public class BysePlayerActivity extends Activity {
     }
     player = createPlayer();
     setContentView(createLayout());
-    setFinishOnTouchOutside(false);
+    setFinishOnTouchOutside(true);
     String referer = getIntent().getStringExtra(EXTRA_REFERER);
     player.loadUrl(
         url,
@@ -75,9 +76,19 @@ public class BysePlayerActivity extends Activity {
     hint.setGravity(Gravity.CENTER);
     hint.setPadding(padding, padding, padding, padding);
 
+    Button close = new Button(this, null, android.R.attr.borderlessButtonStyle);
+    close.setText("Cerrar");
+    close.setOnClickListener(view -> finish());
+
+    LinearLayout header = new LinearLayout(this);
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    header.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+    header.addView(close);
+
     LinearLayout layout = new LinearLayout(this);
     layout.setOrientation(LinearLayout.VERTICAL);
-    layout.addView(hint, new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT));
+    layout.addView(
+        header, new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT));
     layout.addView(player, new LinearLayout.LayoutParams(width, width * 9 / 16));
     return layout;
   }

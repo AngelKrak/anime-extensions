@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.animelatinohd
 
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.filemoonextractor.FilemoonExtractor
+import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -172,7 +172,9 @@ abstract class AnimeLatinoHD :
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.startsWith(language) }
-                .thenByDescending { it.hosterName.endsWith(" $server") },
+                .thenByDescending { it.hosterName.endsWith(" $server") }
+                // Preloads and downloads take the first server that works, and Filemoon opens a window
+                .thenBy { it.hosterName.endsWith(" Filemoon") },
         )
     }
 
@@ -184,13 +186,15 @@ abstract class AnimeLatinoHD :
         val server = hostServer(host) ?: hoster.hosterName.substringAfter("] ")
         return withContext(Dispatchers.IO) {
             when (server) {
-                "Filemoon" -> filemoonExtractor.videosFromUrl(embedUrl, headers = headers)
+                "Filemoon" -> bysePlayer.videosFromUrl(embedUrl, hoster.hosterUrl)
                 "Lulu" -> luluExtractor.videosFromUrl(embedUrl, "")
                 "VOE" -> voeExtractor.videosFromUrl(embedUrl)
                 else -> emptyList()
             }
         }
     }
+
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
@@ -202,7 +206,7 @@ abstract class AnimeLatinoHD :
 
     private val bridgeHeaders get() = headers.newBuilder().set("Referer", "$baseUrl/").build()
 
-    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
+    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.animelatinohd") }
     private val luluExtractor by lazy { LuluExtractor(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
 
@@ -273,7 +277,7 @@ abstract class AnimeLatinoHD :
         private const val PREF_LANGUAGE_KEY = "preferred_language"
         private const val PREF_LANGUAGE_DEFAULT = "[LAT]"
         private const val PREF_SERVER_KEY = "preferred_hoster"
-        private const val PREF_SERVER_DEFAULT = "Filemoon"
+        private const val PREF_SERVER_DEFAULT = "VOE"
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
     }

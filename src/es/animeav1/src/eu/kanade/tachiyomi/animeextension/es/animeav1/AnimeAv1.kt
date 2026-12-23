@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.animeextension.es.animeav1
 import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
+import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
@@ -314,8 +315,8 @@ abstract class AnimeAv1 :
         return serverVideoResolver(hoster.hosterUrl, data.language, data.server).sortVideos()
     }
 
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (byseExtractor.handles(video)) {
-        byseExtractor.resolve(video, "$baseUrl/")
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) {
+        bysePlayer.resolve(video)
     } else {
         video
     }
@@ -347,7 +348,7 @@ abstract class AnimeAv1 :
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
     private val unsExtractor by lazy { UnsExtractor(client, headers) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
-    private val byseExtractor by lazy { ByseExtractor() }
+    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.animeav1") }
 
     private suspend fun serverVideoResolver(url: String, prefix: String, serverName: String): List<Video> {
         val host = url.toHttpUrlOrNull()?.host.orEmpty().lowercase(Locale.ROOT)
@@ -357,7 +358,7 @@ abstract class AnimeAv1 :
             "transferit" -> megaExtractor.videosFromTransferUrl(url, "$prefix ").map { it.withMegaDecoding() }
             "uns" -> unsExtractor.videosFromUrl(url, "$prefix ")
             "voe" -> voeExtractor.videosFromUrl(url, "$prefix ")
-            "byse" -> byseExtractor.videosFromUrl(url, "$prefix ")
+            "byse" -> bysePlayer.videosFromUrl(url, "$baseUrl/", "$prefix ")
             "pixeldrain" -> pixelDrainExtractor.videosFromUrl(url, "$prefix ")
             "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, headers, prefix = "$prefix ")
             "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$prefix StreamWish:$it" })

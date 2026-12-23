@@ -17,6 +17,7 @@ yuzono {
 }
 
 dependencies {
+    implementation(project(":lib:byseplayer"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:vidhideextractor"))
     implementation(project(":lib:voeextractor"))

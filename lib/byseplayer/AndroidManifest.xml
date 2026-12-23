@@ -5,7 +5,7 @@
 
     <application>
         <activity
-            android:name="eu.kanade.tachiyomi.animeextension.es.animeav1.BysePlayerActivity"
+            android:name="aniyomi.lib.byseplayer.BysePlayerActivity"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="true"
