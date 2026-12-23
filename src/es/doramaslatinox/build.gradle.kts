@@ -26,5 +26,6 @@ dependencies {
     implementation(project(":lib:dailymotionextractor"))
     implementation(project(":lib:doodextractor"))
     implementation(project(":lib:okruextractor"))
+    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamwishextractor"))
 }

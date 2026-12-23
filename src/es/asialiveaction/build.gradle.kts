@@ -26,6 +26,7 @@ yuzono {
 dependencies {
     implementation(project(":lib:byseplayer"))
     implementation(project(":lib:okruextractor"))
+    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:vidaraextractor"))
     implementation(project(":lib:vidguardextractor"))

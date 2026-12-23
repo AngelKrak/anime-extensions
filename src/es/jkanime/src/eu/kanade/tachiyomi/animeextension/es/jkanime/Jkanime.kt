@@ -8,6 +8,7 @@ import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
@@ -62,7 +63,7 @@ abstract class Jkanime :
 
     override val supportsLatest = true
 
-    override val streamInterceptors: List<StreamInterceptor> = listOf(TenguStream)
+    override val streamInterceptors: List<StreamInterceptor> = listOf(TenguStream, PlaylistTokenStream)
 
     private val preferences by getPreferencesLazy {
         clearOldPrefs()

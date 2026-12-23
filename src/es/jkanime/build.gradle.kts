@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Jkanime"
-    versionCode = 66
+    versionCode = 67
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":lib:mp4uploadextractor"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:streamtapeextractor"))
+    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:voeextractor"))
     implementation(project(":lib:vidhideextractor"))

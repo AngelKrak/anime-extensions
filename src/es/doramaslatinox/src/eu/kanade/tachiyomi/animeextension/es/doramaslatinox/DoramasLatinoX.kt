@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.doramaslatinox
 
 import androidx.preference.PreferenceScreen
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -34,6 +35,8 @@ abstract class DoramasLatinoX :
     override val supportsLatest = true
 
     override val hasRelatedAnime = true
+
+    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val preferences by getPreferencesLazy()
 
