@@ -10,6 +10,7 @@ import aniyomi.lib.fastreamextractor.FastreamExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamlareextractor.StreamlareExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
@@ -50,6 +51,8 @@ abstract class Doramasflix :
     override val supportsLatest = true
 
     private val preferences by getPreferencesLazy()
+
+    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val apiHeaders: Headers
         get() = headers.newBuilder()
@@ -294,9 +297,8 @@ abstract class Doramasflix :
         }
 
         return links.mapNotNull { (embedUrl, langCode) ->
-            val host = embedUrl.toHttpUrlOrNull()?.host ?: return@mapNotNull null
             val lang = LANGUAGES[langCode] ?: langCode?.let { "[$it]" }.orEmpty()
-            val server = serverName(embedUrl) ?: return@mapNotNull browserHoster(embedUrl, "$lang ${host.siteName()}".trim())
+            val server = serverName(embedUrl) ?: return@mapNotNull null
             Hoster(
                 hosterUrl = embedUrl,
                 hosterName = "$lang $server".trim(),
@@ -304,16 +306,6 @@ abstract class Doramasflix :
             )
         }
     }
-
-    // No extractor reads these hosts (Primeload checks the browser), so the app opens their page instead
-    private fun browserHoster(url: String, name: String) = Hoster(
-        hosterUrl = url,
-        hosterName = "$name (navegador)",
-        videoList = emptyList(),
-        internalData = DOWNLOAD_PAGE,
-    )
-
-    private fun String.siteName() = removePrefix("www.").substringBefore('.').replaceFirstChar(Char::uppercase)
 
     /**
      * The API hands out up to three random links per language on each call and never tells the total,
@@ -361,7 +353,6 @@ abstract class Doramasflix :
     private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.doramasflix") }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
-        if (hoster.internalData == DOWNLOAD_PAGE) return emptyList()
         val url = hoster.hosterUrl
         val lang = hoster.internalData
         val host = url.toHttpUrl().host.lowercase()
@@ -505,7 +496,6 @@ abstract class Doramasflix :
         private const val PATH_MOVIES_SHORT = "peliculas"
         private const val MAX_LINK_REQUESTS = 8
         private const val MAX_REPEATED_BATCHES = 2
-        private const val DOWNLOAD_PAGE = "download_page"
 
         /** The same catalogue under three domains; the first one is the default mirror. */
         private val SITE_HOSTS = listOf("doramasflix.in", "doramasflix.io", "doramasflix.co")
