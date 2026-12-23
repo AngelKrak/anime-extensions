@@ -5,6 +5,7 @@ import androidx.preference.PreferenceScreen
 import aniyomi.lib.abyssextractor.AbyssExtractor
 import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.pixeldrainextractor.PixelDrainExtractor
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
@@ -40,6 +41,8 @@ abstract class TuDorama :
     override val supportsLatest = true
 
     private val preferences by getPreferencesLazy()
+
+    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     // ============================== Catalog ===============================
 

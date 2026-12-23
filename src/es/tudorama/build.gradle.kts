@@ -25,6 +25,7 @@ dependencies {
     implementation(project(":lib:abyssextractor"))
     implementation(project(":lib:byseplayer"))
     implementation(project(":lib:pixeldrainextractor"))
+    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:universalextractor"))
     implementation(project(":lib:vidhideextractor"))
