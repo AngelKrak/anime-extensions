@@ -89,6 +89,9 @@ abstract class Jkanime :
 
         private const val EAGER_HOSTERS = 3
 
+        // They need a browser, and their files are often gone
+        private val UNPLAYABLE_HOSTS = listOf("1fichier", "savefiles")
+
         // Up to the first closing brace and semicolon that aren't inside a string
         private val ANIMES_REGEX = Regex(
             """var\s+animes\s*=\s*(\{(?:[^"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*?\})\s*;""",
@@ -350,6 +353,7 @@ abstract class Jkanime :
         val document = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
         val hosters = getVideoLinks(document).mapNotNull { (link, lang, name) ->
             val url = link.toHttpUrlOrNull() ?: document.location().toHttpUrl().resolve(link) ?: return@mapNotNull null
+            if (UNPLAYABLE_HOSTS.any { it in url.host }) return@mapNotNull null
             val server = Server.find(url, name)
             Hoster(
                 hosterUrl = url.toString(),
