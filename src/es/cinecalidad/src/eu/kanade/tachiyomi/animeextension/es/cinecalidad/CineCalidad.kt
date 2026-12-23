@@ -227,19 +227,11 @@ abstract class CineCalidad :
         .mapNotNull { link ->
             val item = link.selectFirst("li") ?: return@mapNotNull null
             val server = item.ownText()
+            if (server.lowercase() !in PLAYABLE_DOWNLOADS) return@mapNotNull null
             val name = listOf(server, item.select("span").text(), "(descarga)")
                 .filter(String::isNotEmpty)
                 .joinToString(" ")
-            if (server.lowercase() in PLAYABLE_DOWNLOADS) {
-                Hoster(hosterUrl = link.absUrl("href"), hosterName = name, lazy = true)
-            } else {
-                Hoster(
-                    hosterUrl = link.absUrl("href"),
-                    hosterName = name,
-                    videoList = emptyList(),
-                    internalData = DOWNLOAD_PAGE,
-                )
-            }
+            Hoster(hosterUrl = link.absUrl("href"), hosterName = name, lazy = true)
         }
 
     private suspend fun downloadVideos(pageUrl: String, name: String): List<Video> {
@@ -385,11 +377,9 @@ abstract class CineCalidad :
         private val EPISODE_REGEX = Regex("""^S(\d+)-E(\d+)$""")
         private val QUALITY_REGEX = Regex("""(\d+)p""")
 
+        // The rest can't be downloaded in the app: MegaUp and 1fichier make the user wait on their page, and
+        // MediaFire's file is a rar with a password.
         private val PLAYABLE_DOWNLOADS = setOf("utorrent", "mega")
-
-        // Marks a hoster as a page to open in the browser: MegaUp and 1fichier make the user wait there,
-        // and MediaFire's file is a rar with a password. Apps that don't know the mark see an empty hoster.
-        private const val DOWNLOAD_PAGE = "download_page"
 
         private const val PREF_QUALITY_KEY = "preferred_quality"
         private const val PREF_QUALITY_DEFAULT = "1080"
