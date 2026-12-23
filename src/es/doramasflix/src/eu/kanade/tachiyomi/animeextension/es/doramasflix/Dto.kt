@@ -160,7 +160,15 @@ class EpisodeDetailsData(val detailEpisode: IdItem?)
 class MovieIdData(val detailMovie: IdItem?)
 
 @Serializable
-class IdItem(@SerialName("_id") val id: String)
+class IdItem(
+    @SerialName("_id") val id: String,
+)
+
+@Serializable
+class EpisodeSerieData(val detailEpisode: EpisodeSerie?)
+
+@Serializable
+class EpisodeSerie(@SerialName("serie_slug") val serieSlug: String? = null)
 
 // ================================ Links =================================
 

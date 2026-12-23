@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.doramasflix
 
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import keiyoushi.source.model.HomeSection
 
 fun getDoramasflixFilters() = AnimeFilterList(
     AnimeFilter.Header("La búsqueda por texto ignora los filtros"),
@@ -10,8 +11,29 @@ fun getDoramasflixFilters() = AnimeFilterList(
     SortFilter(),
 )
 
+fun doramasflixHomeSections() = listOf(
+    homeSection("Películas", Doramasflix.TYPE_MOVIES, Doramasflix.SORT_RECENT),
+    homeSection("Variedades", Doramasflix.TYPE_VARIETIES, Doramasflix.SORT_RECENT),
+    homeSection("Mejor valorados", Doramasflix.TYPE_DORAMAS, Doramasflix.SORT_RATING),
+)
+
+private fun homeSection(name: String, type: String, sort: String): HomeSection {
+    val filters = getDoramasflixFilters()
+    filters.filterIsInstance<UriPartFilter>().forEach {
+        when (it) {
+            is TypeFilter -> it.select(type)
+            is SortFilter -> it.select(sort)
+        }
+    }
+    return HomeSection(name, filters)
+}
+
 open class UriPartFilter(displayName: String, private val vals: Array<Pair<String, String>>) : AnimeFilter.Select<String>(displayName, vals.map { it.first }.toTypedArray()) {
     fun toUriPart() = vals[state].second
+
+    fun select(uriPart: String) {
+        state = vals.indexOfFirst { it.second == uriPart }
+    }
 }
 
 class TypeFilter :
@@ -30,7 +52,7 @@ class SortFilter :
         arrayOf(
             "Popularidad" to Doramasflix.SORT_POPULAR,
             "Recientes" to Doramasflix.SORT_RECENT,
-            "Valoración" to "RATING_DESC",
+            "Valoración" to Doramasflix.SORT_RATING,
             "Nombre" to "NAME_ASC",
         ),
     )

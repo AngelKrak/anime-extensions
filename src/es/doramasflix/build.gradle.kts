@@ -6,13 +6,31 @@ plugins {
 
 yuzono {
     name = "Doramasflix"
-    versionCode = 65
+    versionCode = 66
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "es"
-        baseUrl = "https://doramasflix.in"
+        baseUrl {
+            mirrors(
+                "https://doramasflix.in",
+                "https://doramasflix.io",
+                "https://doramasflix.co",
+            )
+        }
+    }
+
+    deeplink {
+        path("/doramas-online/..*")
+        path("/peliculas-online/..*")
+        path("/variedades-online/..*")
+        path("/episodios/..*")
+        path("/doramas/..*")
+        path("/peliculas/..*")
+        path("/variedades/..*")
+        path("/capitulos/..*")
+        path("/temporadas/..*")
     }
 }
 
@@ -20,7 +38,7 @@ dependencies {
     implementation(project(":lib:vudeoextractor"))
     implementation(project(":lib:uqloadextractor"))
     implementation(project(":lib:streamwishextractor"))
-    implementation(project(":lib:filemoonextractor"))
+    implementation(project(":lib:byseplayer"))
     implementation(project(":lib:streamlareextractor"))
     implementation(project(":lib:youruploadextractor"))
     implementation(project(":lib:streamtapeextractor"))

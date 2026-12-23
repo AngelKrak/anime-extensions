@@ -4,9 +4,9 @@ import android.util.Base64
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
+import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.fastreamextractor.FastreamExtractor
-import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
@@ -31,14 +31,14 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.GraphQLException
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.graphQLPost
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.parseGraphQLAs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -68,6 +68,11 @@ abstract class Doramasflix :
     // =============================== Search ===============================
 
     override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
+        val link = query.trim().toHttpUrlOrNull()
+        if (link != null && link.host.removePrefix("www.") in SITE_HOSTS) {
+            return AnimesPage(listOf(animeFromLink(link)), false)
+        }
+
         if (query.isNotBlank()) {
             val data = gql<SearchData, _>(SEARCH_QUERY, SearchVariables(query.trim(), page, PAGE_SIZE))
             val doramas = data.searchFullDoramas
@@ -89,6 +94,49 @@ abstract class Doramasflix :
     }
 
     override fun getFilterList() = getDoramasflixFilters()
+
+    override fun homeSections() = doramasflixHomeSections()
+
+    private suspend fun animeFromLink(link: HttpUrl): SAnime {
+        val segments = link.pathSegments
+        val slug = segments.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: throw Exception("Enlace no soportado")
+        return when (segments[0].removeSuffix("-online")) {
+            PATH_MOVIES_SHORT -> movieBySlug(slug)
+            PATH_DORAMAS_SHORT, "variedades" -> doramaBySlug(slug)
+            "temporadas" -> doramaBySlug(slug.replace(SEASON_SUFFIX_REGEX, ""))
+            "episodios", "capitulos" -> {
+                val episode = gql<EpisodeSerieData, _>(EPISODE_SERIE_QUERY, SlugVariables(slug)).detailEpisode
+                doramaBySlug(episode?.serieSlug ?: throw Exception("Episodio no encontrado"))
+            }
+            else -> throw Exception("Enlace no soportado")
+        }
+    }
+
+    private suspend fun doramaBySlug(slug: String): SAnime {
+        val details = gql<DoramaDetailsData, _>(DORAMA_DETAILS_QUERY, SlugVariables(slug)).detailDorama
+            ?: throw Exception("Dorama no encontrado")
+        return details.toSAnime(SAnime.create().apply { url = "/$PATH_DORAMAS/$slug?id=${details.id}" })
+    }
+
+    private suspend fun movieBySlug(slug: String): SAnime {
+        val details = gql<MovieDetailsData, _>(MOVIE_DETAILS_QUERY, SlugVariables(slug)).detailMovie
+            ?: throw Exception("Película no encontrada")
+        return details.toSAnime(SAnime.create().apply { url = "/$PATH_MOVIES/$slug?id=${details.id}" })
+    }
+
+    // Saved urls use the .in paths; the other domains name the same pages differently
+    override fun getAnimeUrl(anime: SAnime): String = webUrl(anime.url)
+
+    override fun getEpisodeUrl(episode: SEpisode): String = webUrl(episode.url)
+
+    private fun webUrl(url: String): String {
+        if (baseUrl.toHttpUrl().host == SITE_HOSTS.first()) return baseUrl + url
+        val path = url.substringBefore('?')
+            .replaceFirst("/$PATH_DORAMAS/", "/$PATH_DORAMAS_SHORT/")
+            .replaceFirst("/$PATH_MOVIES/", "/$PATH_MOVIES_SHORT/")
+            .replaceFirst("/episodios/", "/capitulos/")
+        return baseUrl + path
+    }
 
     private suspend fun fetchDoramas(page: Int, sort: String, filter: DoramaFilter): AnimesPage {
         val data = gql<PaginationDoramaData, _>(PAGINATION_DORAMA_QUERY, DoramaListVariables(page, PAGE_SIZE, sort, filter))
@@ -232,25 +280,69 @@ abstract class Doramasflix :
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val (path, slug) = episode.url.pathAndSlug()
         val links = if (path == PATH_MOVIES) {
-            val id = gql<MovieIdData, _>(MOVIE_ID_QUERY, SlugVariables(slug)).detailMovie?.id
+            val movie = gql<MovieIdData, _>(MOVIE_ID_QUERY, SlugVariables(slug)).detailMovie
                 ?: throw Exception("Película no encontrada")
-            gql<MovieLinksData, _>(MOVIE_LINKS_QUERY, IdVariables(id)).getMovieLinks
+            fetchLinks {
+                gql<MovieLinksData, _>(MOVIE_LINKS_QUERY, IdVariables(movie.id)).getMovieLinks
+            }
         } else {
-            val id = gql<EpisodeDetailsData, _>(EPISODE_ID_QUERY, SlugVariables(slug)).detailEpisode?.id
+            val item = gql<EpisodeDetailsData, _>(EPISODE_ID_QUERY, SlugVariables(slug)).detailEpisode
                 ?: throw Exception("Episodio no encontrado")
-            gql<EpisodeLinksData, _>(EPISODE_LINKS_QUERY, IdVariables(id)).getEpisodeLinks
+            fetchLinks {
+                gql<EpisodeLinksData, _>(EPISODE_LINKS_QUERY, IdVariables(item.id)).getEpisodeLinks
+            }
         }
 
-        return links?.linksOnline.orEmpty().mapNotNull { item ->
-            val embedUrl = item.link?.let(::decodeLink) ?: return@mapNotNull null
-            val server = serverName(embedUrl) ?: return@mapNotNull null
-            val lang = LANGUAGES[item.lang] ?: item.lang?.let { "[$it]" }.orEmpty()
+        return links.mapNotNull { (embedUrl, langCode) ->
+            val host = embedUrl.toHttpUrlOrNull()?.host ?: return@mapNotNull null
+            val lang = LANGUAGES[langCode] ?: langCode?.let { "[$it]" }.orEmpty()
+            val server = serverName(embedUrl) ?: return@mapNotNull browserHoster(embedUrl, "$lang ${host.siteName()}".trim())
             Hoster(
                 hosterUrl = embedUrl,
                 hosterName = "$lang $server".trim(),
                 internalData = lang,
             )
-        }.distinctBy { it.hosterUrl }
+        }
+    }
+
+    // No extractor reads these hosts (Primeload checks the browser), so the app opens their page instead
+    private fun browserHoster(url: String, name: String) = Hoster(
+        hosterUrl = url,
+        hosterName = "$name (navegador)",
+        videoList = emptyList(),
+        internalData = DOWNLOAD_PAGE,
+    )
+
+    private fun String.siteName() = removePrefix("www.").substringBefore('.').replaceFirstChar(Char::uppercase)
+
+    /**
+     * The API hands out up to three random links per language on each call and never tells the total,
+     * so calls are merged until they stop bringing new ones.
+     *
+     * @return embed url to language code.
+     */
+    private suspend fun fetchLinks(request: suspend () -> LinksOnline?): Map<String, String?> {
+        val links = linkedMapOf<String, String?>()
+
+        suspend fun addBatch() = request()?.linksOnline.orEmpty().forEach { item ->
+            val embedUrl = item.link?.let(::decodeLink) ?: return@forEach
+            links[embedUrl] = item.lang
+        }
+
+        addBatch()
+        var repeated = 0
+        for (call in 2..MAX_LINK_REQUESTS) {
+            if (repeated == MAX_REPEATED_BATCHES) break
+            val known = links.size
+            try {
+                addBatch()
+            } catch (_: GraphQLException) {
+                // Rate limited: what was already collected still plays
+                break
+            }
+            repeated = if (links.size == known) repeated + 1 else 0
+        }
+        return links
     }
 
     /** Links are `https://embedshortener.co/e/<jwt>`, whose payload holds the base64 embed url. */
@@ -266,14 +358,17 @@ abstract class Doramasflix :
         }.getOrNull()?.takeIf { it.toHttpUrlOrNull() != null }
     }
 
+    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.doramasflix") }
+
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
+        if (hoster.internalData == DOWNLOAD_PAGE) return emptyList()
         val url = hoster.hosterUrl
         val lang = hoster.internalData
         val host = url.toHttpUrl().host.lowercase()
         return when (serverName(url)) {
             SERVER_VOE -> VoeExtractor(client, headers).videosFromUrl(url, "$lang $SERVER_VOE: ")
             SERVER_OKRU -> OkruExtractor(client).videosFromUrl(url, prefix = "$lang $SERVER_OKRU: ")
-            SERVER_FILEMOON -> withContext(Dispatchers.IO) { FilemoonExtractor(client).videosFromUrl(url.toEmbedUrl(), prefix = "$lang $SERVER_FILEMOON: ") }
+            SERVER_FILEMOON -> bysePlayer.videosFromUrl(url.toEmbedUrl(), "$baseUrl/", "$lang ")
             SERVER_UQLOAD -> UqloadExtractor(client).videosFromUrl(url, prefix = "$lang ")
             SERVER_DOOD -> DoodExtractor(client).videosFromUrl(url, quality = lang)
             SERVER_STREAMTAPE -> StreamTapeExtractor(client).videosFromUrl(url, quality = "$lang $SERVER_STREAMTAPE")
@@ -290,6 +385,8 @@ abstract class Doramasflix :
             else -> throw Exception("Servidor no soportado: $host")
         }
     }
+
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     // A Byse download page (/d/<id>) has the same id as its embed (/e/<id>)
     private fun String.toEmbedUrl(): String {
@@ -327,7 +424,9 @@ abstract class Doramasflix :
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.internalData == lang }
-                .thenByDescending { it.hosterName.endsWith(server) },
+                .thenByDescending { it.hosterName.endsWith(server) }
+                // Preloads and downloads take the first server that works, and Filemoon opens a window
+                .thenBy { it.hosterName.endsWith(SERVER_FILEMOON) },
         )
     }
 
@@ -402,6 +501,16 @@ abstract class Doramasflix :
 
         private const val PATH_DORAMAS = "doramas-online"
         private const val PATH_MOVIES = "peliculas-online"
+        private const val PATH_DORAMAS_SHORT = "doramas"
+        private const val PATH_MOVIES_SHORT = "peliculas"
+        private const val MAX_LINK_REQUESTS = 8
+        private const val MAX_REPEATED_BATCHES = 2
+        private const val DOWNLOAD_PAGE = "download_page"
+
+        /** The same catalogue under three domains; the first one is the default mirror. */
+        private val SITE_HOSTS = listOf("doramasflix.in", "doramasflix.io", "doramasflix.co")
+
+        private val SEASON_SUFFIX_REGEX = Regex("""-\d+$""")
 
         const val TYPE_DORAMAS = "doramas"
         const val TYPE_MOVIES = "peliculas"
@@ -409,6 +518,7 @@ abstract class Doramasflix :
 
         const val SORT_POPULAR = "POPULARITY_DESC"
         const val SORT_RECENT = "CREATEDAT_DESC"
+        const val SORT_RATING = "RATING_DESC"
 
         private val QUALITY_REGEX = Regex("""(\d+)p""")
 
@@ -525,6 +635,12 @@ abstract class Doramasflix :
         private val EPISODE_ID_QUERY = $$"""
             query EpisodeId($slug: String!) {
               detailEpisode(filter: { slug: $slug }) { _id }
+            }
+        """.trimIndent()
+
+        private val EPISODE_SERIE_QUERY = $$"""
+            query EpisodeSerie($slug: String!) {
+              detailEpisode(filter: { slug: $slug }) { serie_slug }
             }
         """.trimIndent()
 
