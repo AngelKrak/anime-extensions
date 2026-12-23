@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.doramasyt
 
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import keiyoushi.source.model.HomeSection
 
 object DoramasytFilters {
     open class QueryPartFilter(displayName: String, val vals: Array<Pair<String, String>>) :
@@ -9,6 +10,10 @@ object DoramasytFilters {
             displayName,
             vals.map { it.first }.toTypedArray(),
         ) {
+        fun select(value: String) {
+            state = vals.indexOfFirst { it.second == value }
+        }
+
         fun toQueryPart(name: String) = vals[state].second.takeIf { it.isNotEmpty() }?.let { "&$name=${vals[state].second}" } ?: run { "" }
     }
 
@@ -30,6 +35,18 @@ object DoramasytFilters {
                 filters.asQueryPart<YearsFilter>("fecha") +
                 filters.asQueryPart<LettersFilter>("letra"),
         )
+    }
+
+    fun homeSections() = listOf(
+        categorySection("Películas", "pelicula"),
+        categorySection("Live action", "live-action"),
+        categorySection("Series turcas", "serie-turcas"),
+    )
+
+    private fun categorySection(name: String, category: String): HomeSection {
+        val filters = FILTER_LIST
+        filters.getFirst<CategoriesFilter>().select(category)
+        return HomeSection(name, filters)
     }
 
     val FILTER_LIST get() = AnimeFilterList(
@@ -57,7 +74,7 @@ object DoramasytFilters {
             Pair("Series Turcas", "serie-turcas"),
         )
 
-        val YEARS = arrayOf(Pair("<Seleccionar>", "")) + (1982..2024).map { Pair("$it", "$it") }.reversed().toTypedArray()
+        val YEARS = arrayOf(Pair("<Seleccionar>", "")) + (1982..2026).map { Pair("$it", "$it") }.reversed().toTypedArray()
 
         val LETTER = arrayOf(Pair("<Seleccionar>", "")) + ('A'..'Z').map { Pair("$it", "$it") }.toTypedArray()
 
@@ -101,7 +118,7 @@ object DoramasytFilters {
             Pair("Suspenso", "suspenso"),
             Pair("Negocios", "negocios"),
             Pair("Time Travel", "time-travel"),
-            Pair("Crimen ", "crimen"),
+            Pair("Crimen", "crimen"),
             Pair("Yaoi", "yaoi"),
             Pair("Legal", "legal"),
             Pair("Juvenil", "juvenil"),
