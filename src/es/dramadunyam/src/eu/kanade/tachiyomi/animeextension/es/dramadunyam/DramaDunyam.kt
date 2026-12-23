@@ -31,6 +31,8 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
@@ -56,7 +58,15 @@ abstract class DramaDunyam : AniSource() {
 
     private fun api(path: String) = "$siteRoot/api/$path".toHttpUrl().newBuilder().addQueryParameter("lang", "es")
 
-    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3).addInterceptor(::renewViewingTicket)
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = rateLimit(3)
+        .addInterceptor(::renewViewingTicket)
+        .dns(::lookupIpv4)
+
+    // The play endpoint can answer 403 over IPv6, and OkHttp tries those addresses first
+    private fun lookupIpv4(hostname: String): List<InetAddress> {
+        val addresses = network.client.dns.lookup(hostname)
+        return addresses.filterIsInstance<Inet4Address>().ifEmpty { addresses }
+    }
 
     // Most of the API answers 412 without the viewing ticket cookie, which the site's own scripts
     // obtain from /api/config and renew the same way once it expires.
