@@ -8,6 +8,7 @@ import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.uqloadextractor.UqloadExtractor
@@ -48,7 +49,7 @@ abstract class DoramaExpress :
 
     override fun OkHttpClient.Builder.configureClient() = addInterceptor(BrowserCheckInterceptor())
 
-    override val streamInterceptors = listOf(EarnvidStream)
+    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     // ============================== Listings ==============================
 
@@ -136,28 +137,17 @@ abstract class DoramaExpress :
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val document = fetchDocument(episode.url)
-        val downloads = listOfNotNull(document.downloadPageHoster(baseUrl + episode.url))
-        return document.serverHosters() + downloads
-    }
-
-    private fun Document.serverHosters(): List<Hoster> {
-        val languages = languageLabels()
+        val languages = document.languageLabels()
         // Members-only servers come without a url
-        return select(".ypp-src[data-url]").mapNotNull { button ->
+        return document.select(".ypp-src[data-url]").mapNotNull { button ->
             val url = button.attr("data-url")
-            val host = url.toHttpUrlOrNull()?.host ?: return@mapNotNull null
-            val server = Server.fromUrl(url)
+            val server = Server.fromUrl(url) ?: return@mapNotNull null
             val code = button.closest("[data-grid=server]")?.attr("data-lang").orEmpty()
             val language = languages[code] ?: code.uppercase()
             // Some entries are named after the language, as "Lat, vk"
             val name = button.attr("data-name").takeUnless { "," in it || it.isEmpty() }
-                ?: server?.label
-                ?: host.removePrefix("www.").substringBefore('.').replaceFirstChar(Char::uppercase)
-            if (server == null) {
-                webPageHoster(url, "$language $name (navegador)")
-            } else {
-                Hoster(hosterUrl = url, hosterName = "$language $name", internalData = server.name)
-            }
+                ?: server.label
+            Hoster(hosterUrl = url, hosterName = "$language $name", internalData = server.name)
         }
     }
 
@@ -167,21 +157,6 @@ abstract class DoramaExpress :
             .takeWhile { flow.hasAttr("data-lang$it") }
             .associate { flow.attr("data-lang$it") to flow.attr("data-lang$it-label") }
     }
-
-    // The site only hands out download links after its ad countdown, so they stay on the web page
-    private fun Document.downloadPageHoster(pageUrl: String): Hoster? {
-        val hosts = select("#yan-dl-preview .ypp-dlx-tag.is-srv").eachText().distinct()
-        if (hosts.isEmpty()) return null
-        return webPageHoster(pageUrl, "Descarga en la web: ${hosts.joinToString()}")
-    }
-
-    // Nothing to play: the app only offers to open the page
-    private fun webPageHoster(url: String, name: String) = Hoster(
-        hosterUrl = url,
-        hosterName = name,
-        videoList = emptyList(),
-        internalData = WEB_PAGE,
-    )
 
     private val okruExtractor by lazy { OkruExtractor(client, headers) }
     private val vkExtractor by lazy { VkExtractor(client, headers) }
@@ -198,7 +173,6 @@ abstract class DoramaExpress :
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> = withContext(Dispatchers.IO) {
-        if (hoster.internalData == WEB_PAGE) return@withContext emptyList()
         val url = hoster.hosterUrl
         val name = hoster.hosterName
         val referer = "$baseUrl/"
@@ -210,7 +184,9 @@ abstract class DoramaExpress :
             Server.BYSE -> bysePlayer.videosFromUrl(url, referer, "$name ")
             Server.STREAMWISH -> streamWishExtractor.videosFromUrl(url) { "$name - $it" }
             // dhtpre.com answers 404; its files are still served by this mirror
-            Server.VIDHIDE -> vidHideExtractor.videosFromUrl(url.replace("dhtpre.com", "callistanise.com")) { "$name - $it" }
+            // The copy whose playlist comes from the mirror itself keeps its segments on TikTok, which deletes them
+            Server.VIDHIDE -> vidHideExtractor.videosFromUrl(url.replace("dhtpre.com", VIDHIDE_MIRROR)) { "$name - $it" }
+                .filterNot { it.videoUrl.toHttpUrl().host == VIDHIDE_MIRROR }
             // dsvplay.com no longer resolves, but doodstream.com redirects to the current domain
             Server.DOOD -> doodExtractor.videosFromUrl(url.replace("dsvplay.com", "doodstream.com"), name)
             Server.ABYSS -> abyssExtractor.videosFromUrl(url, referer).map { it.copy(videoTitle = "$name - ${it.videoTitle}") }
@@ -223,19 +199,14 @@ abstract class DoramaExpress :
         }
     }
 
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) {
-        bysePlayer.resolve(video)
-    } else {
-        video
-    }
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val language = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
-            compareBy<Hoster> { it.internalData == WEB_PAGE }
-                .thenByDescending { it.hosterName.startsWith(language) }
-                .thenByDescending { it.internalData != WEB_PAGE && Server.valueOf(it.internalData).label == server },
+            compareByDescending<Hoster> { it.hosterName.startsWith(language) }
+                .thenByDescending { Server.valueOf(it.internalData).label == server },
         )
     }
 
@@ -267,7 +238,7 @@ abstract class DoramaExpress :
     }
 
     private companion object {
-        const val WEB_PAGE = "web_page"
+        const val VIDHIDE_MIRROR = "callistanise.com"
 
         const val PREF_LANGUAGE_KEY = "preferred_language"
         const val PREF_LANGUAGE_DEFAULT = "Latino"

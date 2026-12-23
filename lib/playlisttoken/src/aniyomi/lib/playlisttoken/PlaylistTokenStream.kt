@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.doramaexpress
+package aniyomi.lib.playlisttoken
 
 import keiyoushi.source.stream.StreamInterceptor
 import okhttp3.HttpUrl
@@ -7,11 +7,13 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 
 /**
- * Earnvid's CDN sometimes leaves the access token off the segment urls of a playlist, and then answers
- * them with 403. The token is the one in the playlist's own url.
+ * The CDNs behind VidHide (Earnvid) and StreamWish sometimes leave the access token off the segment urls
+ * of a playlist, and then answer them with 403. The token is the one in the playlist's own url.
  */
-object EarnvidStream : StreamInterceptor {
-    override fun handles(url: HttpUrl) = url.host.endsWith(".dramiyos-cdn.com")
+object PlaylistTokenStream : StreamInterceptor {
+    private val CDN_DOMAINS = listOf(".dramiyos-cdn.com", ".cdn-centaurus.com")
+
+    override fun handles(url: HttpUrl) = CDN_DOMAINS.any { url.host.endsWith(it) }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())

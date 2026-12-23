@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":lib:luluextractor"))
     implementation(project(":lib:mixdropextractor"))
     implementation(project(":lib:okruextractor"))
+    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamtapeextractor"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:uqloadextractor"))
