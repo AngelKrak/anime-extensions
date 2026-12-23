@@ -81,7 +81,6 @@ abstract class Doramasyt :
         )
 
         private const val ENCRYPTED_PLAYER = "encrypted"
-        private const val DOWNLOAD_PAGE = "download_page"
         private const val SAVEFILES = "Savefiles"
     }
 
@@ -248,18 +247,19 @@ abstract class Doramasyt :
     private fun playerHoster(button: Element, playerPage: String): Hoster? {
         val player = button.attr("data-player")
         val name = button.text().replaceFirstChar(Char::uppercase)
+        // Its files expire, and Cloudflare keeps the app from checking which ones are left
+        if (name == SAVEFILES) return null
         if (button.attr("data-usa-api") == "1") {
             val url = (playerPage.toHttpUrlOrNull() ?: return null).newBuilder()
                 .setQueryParameter("video", player)
                 .addQueryParameter("player", button.text())
                 .build()
-            return if (name == SAVEFILES) browserHoster(url.toString()) else Hoster(hosterUrl = url.toString(), hosterName = name, internalData = ENCRYPTED_PLAYER)
+            return Hoster(hosterUrl = url.toString(), hosterName = name, internalData = ENCRYPTED_PLAYER)
         }
         val embedUrl = String(Base64.decode(player, Base64.DEFAULT))
         return when {
             // A failed upload
-            "embed-undef" in embedUrl -> null
-            "savefiles.com" in embedUrl -> browserHoster(embedUrl)
+            "embed-undef" in embedUrl || "savefiles.com" in embedUrl -> null
             else -> Hoster(hosterUrl = embedUrl, hosterName = name)
         }
     }
@@ -271,36 +271,17 @@ abstract class Doramasyt :
             // Old posts append the file name to the link
             val (url, fileName) = link.attr("href").trim().let { it.substringBefore(' ') to it.substringAfter(' ', "") }
             val host = url.toHttpUrlOrNull()?.host?.removePrefix("www.") ?: return@mapNotNull null
+            if (fileName.endsWith(".rar")) return@mapNotNull null
             when (host) {
-                "pixeldrain.com" -> if (fileName.endsWith(".rar")) downloadPage(url, "PixelDrain") else Hoster(hosterUrl = url, hosterName = "PixelDrain (descarga)")
+                "pixeldrain.com" -> Hoster(hosterUrl = url, hosterName = "PixelDrain (descarga)")
                 "mediafire.com" -> Hoster(hosterUrl = url, hosterName = "MediaFire (descarga)")
                 "mega.nz", "mega.co.nz" -> Hoster(hosterUrl = url, hosterName = "Mega (descarga)").takeUnless { hasMegaPlayer }
-                // These make the user wait on their page, so the app can only open them in the browser
-                "gofile.io" -> downloadPage(url, "Gofile")
-                "1cloudfile.com" -> downloadPage(url, "1CloudFile")
-                "1fichier.com" -> downloadPage(url, "1fichier")
                 else -> null
             }
         }.distinctBy { it.hosterName }
     }
 
-    // SaveFiles only answers to a browser that passes Cloudflare's challenge
-    private fun browserHoster(url: String) = Hoster(
-        hosterUrl = url,
-        hosterName = "$SAVEFILES (navegador)",
-        videoList = emptyList(),
-        internalData = DOWNLOAD_PAGE,
-    )
-
-    private fun downloadPage(url: String, server: String) = Hoster(
-        hosterUrl = url,
-        hosterName = "$server (descarga)",
-        videoList = emptyList(),
-        internalData = DOWNLOAD_PAGE,
-    )
-
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
-        if (hoster.internalData == DOWNLOAD_PAGE) return emptyList()
         val embedUrl = if (hoster.internalData == ENCRYPTED_PLAYER) {
             client.newCall(GET(hoster.hosterUrl, headers)).awaitSuccess().useAsJsoup()
                 .selectFirst("iframe[src]")!!
