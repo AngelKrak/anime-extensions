@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "AsiaLiveAction"
-    versionCode = 61
+    versionCode = 62
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -14,10 +14,17 @@ yuzono {
         lang = "es"
         baseUrl = "https://asialiveaction.com"
     }
+
+    deeplink {
+        path("/tv/..*")
+        path("/pelicula/..*")
+        path("/e/..*")
+        path("/f/..*")
+    }
 }
 
 dependencies {
-    implementation(project(":lib:filemoonextractor"))
+    implementation(project(":lib:byseplayer"))
     implementation(project(":lib:okruextractor"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:vidaraextractor"))

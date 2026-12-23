@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.asialiveaction
 
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import keiyoushi.source.model.HomeSection
 import okhttp3.HttpUrl
 import java.util.Calendar
 
@@ -17,6 +18,21 @@ internal fun getFilters() = AnimeFilterList(
     SelectFilter("Letra", "letra", LETTERS),
 )
 
+internal fun asiaLiveActionHomeSections() = listOf(
+    homeSection("Películas", "tipo[]", "peliculas"),
+    homeSection("En publicación", "estado[]", "en-publicacion"),
+    homeSection("Audio latino", "idioma[]", "audio-latino"),
+)
+
+private fun homeSection(name: String, param: String, value: String): HomeSection {
+    val filters = getFilters()
+    filters.filterIsInstance<CheckBoxGroup>()
+        .first { it.param == param }
+        .state.first { it.value == value }
+        .state = true
+    return HomeSection(name, filters)
+}
+
 internal interface UrlFilter {
     fun addTo(url: HttpUrl.Builder)
 }
@@ -25,7 +41,7 @@ internal class CheckBoxValue(name: String, val value: String) : AnimeFilter.Chec
 
 internal class CheckBoxGroup(
     name: String,
-    private val param: String,
+    val param: String,
     options: List<Pair<String, String>>,
 ) : AnimeFilter.Group<CheckBoxValue>(name, options.map { CheckBoxValue(it.first, it.second) }),
     UrlFilter {

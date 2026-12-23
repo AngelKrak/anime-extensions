@@ -2,13 +2,14 @@ package eu.kanade.tachiyomi.animeextension.es.asialiveaction
 
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.filemoonextractor.FilemoonExtractor
+import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.vidaraextractor.VidaraExtractor
 import aniyomi.lib.vidguardextractor.VidGuardExtractor
 import aniyomi.lib.vidmolyextractor.VidMolyExtractor
 import aniyomi.lib.vkextractor.VkExtractor
+import eu.kanade.tachiyomi.animeextension.es.asialiveaction.extractors.MailRuExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimeUpdateStrategy
@@ -51,6 +52,11 @@ abstract class AsiaLiveAction :
 
     // =============================== Search ===============================
     override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
+        val link = query.trim().toHttpUrlOrNull()
+        if (link != null && link.host.removePrefix("www.") == baseUrl.toHttpUrl().host) {
+            return AnimesPage(listOf(animeFromLink(link)), false)
+        }
+
         val url = if (query.isNotBlank()) {
             baseUrl.toHttpUrl().newBuilder()
                 .addQueryParameter("s", query.trim())
@@ -64,6 +70,24 @@ abstract class AsiaLiveAction :
     }
 
     override fun getFilterList() = getFilters()
+
+    override fun homeSections() = asiaLiveActionHomeSections()
+
+    private suspend fun animeFromLink(link: HttpUrl): SAnime {
+        var page = link
+        if (link.pathSegments.first() in EPISODE_PATHS) {
+            val entry = client.get(link).useAsJsoup()
+                .selectFirst("nav.leyenda-navegacion a[href*=/tv/], nav.leyenda-navegacion a[href*=/pelicula/]")
+                ?: throw Exception("Enlace no soportado")
+            page = entry.absUrl("href").toHttpUrl()
+        }
+        if (page.pathSegments.first() !in ENTRY_PATHS) throw Exception("Enlace no soportado")
+        val anime = SAnime.create().apply {
+            setUrlWithoutDomain(page.toString())
+            title = ""
+        }
+        return detailsParse(client.get(page).useAsJsoup(), anime)
+    }
 
     private fun HttpUrl.Builder.addPage(page: Int) = apply {
         if (page > 1) addQueryParameter("pagina", page.toString())
@@ -150,21 +174,26 @@ abstract class AsiaLiveAction :
     // ============================ Video Links =============================
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
         val document = client.get(getEpisodeUrl(episode)).useAsJsoup()
-        val hosters = document.select("div.tab-idioma").flatMap { tab ->
+        val options = document.select("div.tab-idioma").flatMap { tab ->
             val language = tab.selectFirst("span[class*=idioma-]")?.text().orEmpty()
             tab.select("a[data-src]").mapNotNull { option ->
                 val url = option.absUrl("data-src").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val server = Server.fromUrl(url) ?: return@mapNotNull null
-                HosterInfo(url, language, server)
+                PlayerOption(url, language)
             }
         }.distinctBy { it.url }
+        val hosters = options.mapNotNull { option ->
+            Server.fromUrl(option.url)?.let { HosterInfo(option.url, option.language, it) }
+        }
+        val unsupported = options.filter { Server.fromUrl(it.url) == null }.mapNotNull { it.toBrowserHoster() }
 
         val preferredLanguage = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
         val preferredServer = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
-        return hosters
+        val players = hosters
             .sortedWith(
                 compareByDescending<HosterInfo> { it.language.equals(preferredLanguage, true) }
-                    .thenByDescending { it.server.label.equals(preferredServer, true) },
+                    .thenByDescending { it.server.label.equals(preferredServer, true) }
+                    // Preloads and downloads take the first server that works, and Filemoon opens a window
+                    .thenBy { it.server == Server.FILEMOON },
             )
             .mapIndexed { index, info ->
                 Hoster(
@@ -177,11 +206,44 @@ abstract class AsiaLiveAction :
                     lazy = index >= EAGER_HOSTERS,
                 )
             }
+        return players + unsupported + document.downloadHosters()
     }
+
+    // Every download goes through a link shortener with a wait, so the app can only open it in the browser.
+    // The modal has one list per language, in the same order as the player tabs.
+    private fun Document.downloadHosters(): List<Hoster> {
+        val languages = select("div.tab-idioma span[class*=idioma-]").map { it.text() }
+        val lists = select("#download-modal ul")
+        return lists.flatMapIndexed { index, list ->
+            val language = languages.getOrNull(index)?.takeIf { languages.size == lists.size }
+            // The VIP button has no link, only the real downloads point to the shortener
+            list.select("a[href*=/foxgod/]").map { link ->
+                Hoster(
+                    hosterUrl = link.absUrl("href"),
+                    hosterName = listOfNotNull(language, "${link.text()} (descarga)").joinToString(" - "),
+                    videoList = emptyList(),
+                    internalData = DOWNLOAD_PAGE,
+                )
+            }
+        }
+    }
+
+    private fun PlayerOption.toBrowserHoster(): Hoster? {
+        val host = url.toHttpUrlOrNull()?.host?.removePrefix("www.") ?: return null
+        return Hoster(
+            hosterUrl = url,
+            hosterName = listOf(language, "$host (navegador)").filter { it.isNotEmpty() }.joinToString(" - "),
+            videoList = emptyList(),
+            internalData = DOWNLOAD_PAGE,
+        )
+    }
+
+    private class PlayerOption(val url: String, val language: String)
 
     private class HosterInfo(val url: String, val language: String, val server: Server)
 
-    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
+    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.asialiveaction") }
+    private val mailRuExtractor by lazy { MailRuExtractor(client, headers) }
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val vidGuardExtractor by lazy { VidGuardExtractor(client) }
     private val vkExtractor by lazy { VkExtractor(client, headers) }
@@ -194,15 +256,18 @@ abstract class AsiaLiveAction :
         when (Server.entries.firstOrNull { it.name == hoster.internalData }) {
             Server.VK -> vkExtractor.videosFromUrl(url)
             Server.OKRU -> okruExtractor.videosFromUrl(url)
-            Server.FILEMOON -> filemoonExtractor.videosFromUrl(url, referer = "$baseUrl/")
+            Server.FILEMOON -> bysePlayer.videosFromUrl(url, "$baseUrl/")
             Server.VIDMOLY -> vidMolyExtractor.videosFromUrl(url)
             Server.VIDARA -> vidaraExtractor.videosFromUrl(url)
             Server.STREAMWISH -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "StreamWish - $it" })
             Server.FILELIONS -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "FileLions - $it" })
             Server.VIDGUARD -> vidGuardExtractor.videosFromUrl(url)
+            Server.MAILRU -> mailRuExtractor.videosFromUrl(url)
             null -> emptyList()
         }
     }
+
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
@@ -218,6 +283,7 @@ abstract class AsiaLiveAction :
         FILEMOON("Filemoon", listOf("filemoon", "moonplayer", "byse")),
         VIDMOLY("VidMoly", listOf("vidmoly")),
         VIDARA("Vidara", listOf("vidara")),
+        MAILRU("Mail.ru", listOf("mail.ru")),
         STREAMWISH("StreamWish", listOf("wishembed", "streamwish", "strwish", "wish")),
         FILELIONS("FileLions", listOf("filelions", "lion")),
         VIDGUARD("VidGuard", listOf("vidguard", "vembed", "guard", "listeamed", "bembed", "vgfplay")),
@@ -298,10 +364,14 @@ abstract class AsiaLiveAction :
         private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
 
         private const val PREF_SERVER_KEY = "preferred_server"
-        private const val PREF_SERVER_DEFAULT = "Filemoon"
+        private const val PREF_SERVER_DEFAULT = "Vk"
         private val SERVER_LIST = Server.entries.map { it.label }.toTypedArray()
 
         private const val EAGER_HOSTERS = 2
+        private const val DOWNLOAD_PAGE = "download_page"
+
+        private val EPISODE_PATHS = setOf("e", "f")
+        private val ENTRY_PATHS = setOf("tv", "pelicula")
 
         private val EPISODE_NUMBER_REGEX = Regex("""\d+(?:\.\d+)?""")
         private val QUALITY_REGEX = Regex("""(\d+)p""")
