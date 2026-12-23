@@ -12,7 +12,7 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 
 class SeriesFlixPlayerExtractor(private val client: OkHttpClient) {
-    fun videosFromUrl(url: String, headers: Headers, label: String): List<Video> {
+    suspend fun videosFromUrl(url: String, headers: Headers, label: String): List<Video> {
         if (url.contains("vidsrc", true)) {
             val vidsrcVideos = runCatching {
                 VidsrcExtractor(client, headers).videosFromUrl(url, hosterName = label)
@@ -27,11 +27,7 @@ class SeriesFlixPlayerExtractor(private val client: OkHttpClient) {
 
         if (url.contains("vaiquecol.com", true)) {
             val vaiVideos = runCatching {
-                FireplayerExtractor(client).videosFromUrl(
-                    url,
-                    videoNameGen = { quality -> "$label - FirePlayer - $quality" },
-                    videoHost = "https://vaiquecol.com",
-                )
+                FireplayerExtractor(client, headers).videosFromUrl(url, siteUrl = SITE_URL, prefix = "$label - FirePlayer - ")
             }.getOrElse {
                 Log.d(TAG, "vaiquecol failure=${it.javaClass.simpleName}:${it.message}")
                 emptyList()
@@ -47,7 +43,7 @@ class SeriesFlixPlayerExtractor(private val client: OkHttpClient) {
         }
 
         val plenoHeaders = headers.newBuilder()
-            .set("Referer", "https://www.seriesflixnet.com/")
+            .set("Referer", SITE_URL)
             .set("Origin", "https://www.seriesflixnet.com")
             .build()
         try {
@@ -83,11 +79,7 @@ class SeriesFlixPlayerExtractor(private val client: OkHttpClient) {
                         return@runCatching emptyList()
                     }
                     Log.d(TAG, "pleno embed=${embed.substringBefore('?')}")
-                    FireplayerExtractor(client).videosFromUrl(
-                        embed,
-                        videoNameGen = { quality -> "$label - PlenoFlu - $quality" },
-                        videoHost = "https://vaiquecol.com",
-                    )
+                    FireplayerExtractor(client, headers).videosFromUrl(embed, siteUrl = url, prefix = "$label - PlenoFlu - ")
                 }.getOrElse {
                     Log.d(TAG, "pleno provider failure=${it.javaClass.simpleName}:${it.message}")
                     emptyList()
@@ -103,6 +95,7 @@ class SeriesFlixPlayerExtractor(private val client: OkHttpClient) {
     }
 
     private companion object {
+        const val SITE_URL = "https://www.seriesflixnet.com/"
         const val TAG = "SERIESFLIX_VIDEO_DEBUG"
     }
 }

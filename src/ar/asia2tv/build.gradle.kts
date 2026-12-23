@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "asia2tv"
-    versionCode = 43
+    versionCode = 44
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

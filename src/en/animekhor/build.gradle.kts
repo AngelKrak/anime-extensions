@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "AnimeKhor"
-    versionCode = 27
+    versionCode = 29
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "animestream"

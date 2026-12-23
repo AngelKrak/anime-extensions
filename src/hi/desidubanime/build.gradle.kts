@@ -6,23 +6,27 @@ plugins {
 
 yuzono {
     name = "DesiDubAnime"
-    className = "Desidubanime"
-    versionCode = 22
+    versionCode = 23
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "hi"
-        baseUrl = "https://www.desidubanime.me"
+        baseUrl {
+            custom("https://www.desidubanime.me")
+        }
     }
 }
 
 dependencies {
-    implementation(project(":lib:byseextractor"))
+    implementation(project(":lib:abyssextractor"))
+    implementation(project(":lib:doodextractor"))
     implementation(project(":lib:filemoonextractor"))
-    implementation(project(":lib:buzzheavierextractor"))
-    implementation(project(":lib:vidhideextractor"))
     implementation(project(":lib:playlistutils"))
+    implementation(project(":lib:streamtapeextractor"))
+    implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:unpacker"))
-    implementation(project(":lib:synchrony"))
+    implementation(project(":lib:vidaraextractor"))
+    implementation(project(":lib:vidhideextractor"))
+    implementation(project(":lib:vidmolyextractor"))
 }
