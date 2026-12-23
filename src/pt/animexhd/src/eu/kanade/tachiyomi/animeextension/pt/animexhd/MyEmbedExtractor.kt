@@ -31,8 +31,9 @@ internal class MyEmbedExtractor(private val client: OkHttpClient, private val he
     }
 
     private suspend fun resolve(frame: String): List<Video> {
-        // Without the embedding site's Referer, MyEmbed serves an unrelated landing page.
-        val doc = client.newCall(GET(frame, headers)).awaitSuccess().use { it.asJsoup() }
+        // MyEmbed serves an unrelated landing page unless it's opened in an iframe.
+        val frameHeaders = headers.newBuilder().set("Sec-Fetch-Dest", "iframe").build()
+        val doc = client.newCall(GET(frame, frameHeaders)).awaitSuccess().use { it.asJsoup() }
         val nested = doc.selectFirst("iframe#video-player[src]")?.absUrl("src")?.toHttpUrlOrNull() ?: return emptyList()
         val playerHeaders = headers.newBuilder().set("Referer", frame).build()
         client.newCall(GET(nested, playerHeaders)).awaitSuccess().close()

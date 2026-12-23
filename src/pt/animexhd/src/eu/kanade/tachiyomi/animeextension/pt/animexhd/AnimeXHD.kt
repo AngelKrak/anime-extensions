@@ -27,6 +27,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -42,6 +43,8 @@ abstract class AnimeXHD : DooPlay() {
     override val prefQualityValues = arrayOf("best", "1080p", "720p", "480p", "360p")
     override val prefQualityEntries = arrayOf("Maior disponível", "1080p", "720p", "480p", "360p")
     override fun headersBuilder() = super.headersBuilder().set("Referer", "$baseUrl/")
+
+    override fun OkHttpClient.Builder.configureClient() = addInterceptor(WebViewPageInterceptor { baseUrl.toHttpUrl().host })
 
     override fun popularAnimeUrl(page: Int) = pageUrl("trending", page)
     override fun popularAnimeSelector() = "div.content article.item.tvshows > .poster, div.content article.item.movies > .poster"
