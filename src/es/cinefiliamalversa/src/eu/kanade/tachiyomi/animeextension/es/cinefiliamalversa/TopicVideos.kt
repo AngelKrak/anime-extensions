@@ -49,7 +49,6 @@ private fun Element.toLink(): TopicVideo? {
     val url = absUrl("href").toHttpUrlOrNull() ?: return null
     val server = Server.ofLink(url) ?: return null
     val title = closest(".media-link__v2")?.selectFirst(".media-link_tx")?.text()
-    if (server == Server.WEB) return TopicVideo(server, url.toString(), url.toString(), title)
     // /e/<id>, /embed/<id> or /v/<id>, sometimes followed by the file name
     val id = url.pathSegments.getOrNull(1)?.takeIf(String::isNotEmpty) ?: return null
     return TopicVideo(server, id, playerUrl(server, url, id), title ?: url.pathSegments.getOrNull(2))

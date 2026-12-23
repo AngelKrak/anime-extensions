@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.animeextension.es.cinefiliamalversa
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.okruextractor.OkruExtractor
+import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -20,7 +21,6 @@ import keiyoushi.utils.addListPreference
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.text.Normalizer
@@ -35,6 +35,8 @@ abstract class CinefiliaMalversa :
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2) { it.host == "ok.ru" }
 
     private val preferences by getPreferencesLazy()
+
+    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val feed by lazy { GroupFeed(client, { headers }, { baseUrl }) }
 
@@ -134,16 +136,7 @@ abstract class CinefiliaMalversa :
         return videos.map { it.toHoster() }
     }
 
-    private fun TopicVideo.toHoster(): Hoster = if (server == Server.WEB) {
-        Hoster(
-            hosterUrl = url,
-            hosterName = "${url.toHttpUrl().host.removePrefix("www.")} (navegador)",
-            videoList = emptyList(),
-            internalData = DOWNLOAD_PAGE,
-        )
-    } else {
-        Hoster(hosterUrl = url, hosterName = server.label, internalData = server.name)
-    }
+    private fun TopicVideo.toHoster(): Hoster = Hoster(hosterUrl = url, hosterName = server.label, internalData = server.name)
 
     private val okruExtractor by lazy { OkruExtractor(client, headers) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
@@ -153,14 +146,10 @@ abstract class CinefiliaMalversa :
         Server.OKRU -> okruExtractor.videosFromUrl(hoster.hosterUrl)
         Server.VIDHIDE -> vidHideExtractor.videosFromUrl(hoster.hosterUrl) { "VidHide:$it" }
         Server.BYSE -> bysePlayer.videosFromUrl(hoster.hosterUrl, "https://ok.ru/")
-        Server.WEB, null -> emptyList()
+        null -> emptyList()
     }
 
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) {
-        bysePlayer.resolve(video)
-    } else {
-        video
-    }
+    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
@@ -183,8 +172,8 @@ abstract class CinefiliaMalversa :
             default = PREF_SERVER_DEFAULT,
             title = "Servidor preferido",
             summary = "%s",
-            entries = PLAYABLE_SERVERS.map { it.label },
-            entryValues = PLAYABLE_SERVERS.map { it.name },
+            entries = Server.entries.map { it.label },
+            entryValues = Server.entries.map { it.name },
         )
         screen.addListPreference(
             key = PREF_QUALITY_KEY,
@@ -197,8 +186,6 @@ abstract class CinefiliaMalversa :
     }
 
     private companion object {
-        const val DOWNLOAD_PAGE = "download_page"
-        val PLAYABLE_SERVERS = Server.entries - Server.WEB
         const val PREF_SERVER_KEY = "preferred_server"
         val PREF_SERVER_DEFAULT = Server.OKRU.name
         const val PREF_QUALITY_KEY = "preferred_quality"
