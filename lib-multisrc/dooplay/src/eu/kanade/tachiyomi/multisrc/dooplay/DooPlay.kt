@@ -62,8 +62,9 @@ abstract class DooPlay :
     protected open val prefQualityValues = arrayOf("360p", "480p", "720p", "1080p")
     protected open val prefQualityEntries = prefQualityValues
 
-    protected open val videoSortPrefKey = prefQualityKey
-    protected open val videoSortPrefDefault = prefQualityDefault
+    // Getters, since an extension's own prefQuality* values aren't set yet while this class is initialized
+    protected open val videoSortPrefKey get() = prefQualityKey
+    protected open val videoSortPrefDefault get() = prefQualityDefault
 
     // ============================== Popular ===============================
     protected open fun popularAnimeUrl(page: Int): String = baseUrl
