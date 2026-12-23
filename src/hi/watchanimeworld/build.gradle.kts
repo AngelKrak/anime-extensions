@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "WatchAnimeWorld"
-    versionCode = 38
+    versionCode = 39
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "animestream"
