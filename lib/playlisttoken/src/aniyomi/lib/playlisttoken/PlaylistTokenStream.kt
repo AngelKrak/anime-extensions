@@ -11,7 +11,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * of a playlist, and then answer them with 403. The token is the one in the playlist's own url.
  */
 object PlaylistTokenStream : StreamInterceptor {
-    private val CDN_DOMAINS = listOf(".dramiyos-cdn.com", ".cdn-centaurus.com")
+    private val CDN_DOMAINS = listOf(".dramiyos-cdn.com", ".cdn-centaurus.com", ".premilkyway.com")
 
     override fun handles(url: HttpUrl) = CDN_DOMAINS.any { url.host.endsWith(it) }
 
