@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "VerPelisTop"
-    versionCode = 16
+    versionCode = 17
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
     theme = "dooplay"

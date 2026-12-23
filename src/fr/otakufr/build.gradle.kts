@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "OtakuFR"
-    versionCode = 49
+    versionCode = 50
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
