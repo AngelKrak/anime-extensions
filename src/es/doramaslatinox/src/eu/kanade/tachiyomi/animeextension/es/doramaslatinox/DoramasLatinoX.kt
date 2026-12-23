@@ -142,8 +142,7 @@ abstract class DoramasLatinoX :
             embed.trim()
         }
         val language = option.selectFirst(".flag img")?.let { Pages.flagLanguage(it.attr("src")) }
-        val server = Server.of(url)
-            ?: return browserHoster(url, listOfNotNull(option.selectFirst(".title")?.text(), language))
+        val server = Server.of(url) ?: return null
         return Hoster(
             hosterUrl = url,
             hosterName = listOfNotNull(server.label, language).joinToString(" · "),
@@ -151,24 +150,14 @@ abstract class DoramasLatinoX :
         )
     }
 
-    // Nothing to play: the app only offers to open the page
-    private fun browserHoster(url: String, nameParts: List<String>) = Hoster(
-        hosterUrl = url,
-        hosterName = "${nameParts.joinToString(" · ")} (navegador)",
-        videoList = emptyList(),
-    )
-
-    // Download links behind ad shorteners ask for a captcha, so those are left for the browser
+    // Download links behind ad shorteners ask for a captcha, so those are left out
     private fun downloadHosters(document: Document): List<Hoster> = document
         .select("#download tbody tr")
         .mapNotNull { row ->
             val link = row.selectFirst("a[href*=/links/]") ?: return@mapNotNull null
             val domain = row.selectFirst("img[src*=domain=]")?.attr("src")?.substringAfter("domain=")
-            val server = Server.of("https://$domain/")
+            val server = Server.of("https://$domain/") ?: return@mapNotNull null
             val details = row.select("td").drop(1).take(2).map { it.text() }
-            if (server == null) {
-                return@mapNotNull browserHoster(link.absUrl("href"), listOfNotNull("Descarga", domain) + details)
-            }
             Hoster(
                 hosterUrl = link.absUrl("href"),
                 hosterName = (listOf("Descarga", server.label) + details).joinToString(" · "),
@@ -191,8 +180,7 @@ abstract class DoramasLatinoX :
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         val language = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
         return sortedWith(
-            compareBy<Hoster> { it.videoList?.isEmpty() == true }
-                .thenBy { it.lazy }
+            compareBy<Hoster> { it.lazy }
                 .thenByDescending { language in it.hosterName }
                 .thenByDescending { server in it.hosterName },
         )
@@ -238,6 +226,7 @@ abstract class DoramasLatinoX :
     }
 
     companion object {
+
         private const val API_PAGE_SIZE = 12
 
         private const val PREF_LANGUAGE_KEY = "preferred_language"
