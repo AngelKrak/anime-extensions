@@ -24,8 +24,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Reads the site's pages from a WebView when Cloudflare challenges them.
  *
- * Cloudflare rejects the app's requests for HTML pages even with the clearance cookie earned in the WebView, so
- * repeating them after the check never works. A challenge that needs the user is left to the app.
+ * Normal requests work while the clearance earned in the app's WebView lasts. When Cloudflare refuses one, the page is
+ * opened in a hidden WebView, in case the check passes on its own. One that needs the user is left to the app.
  */
 internal class WebViewPageInterceptor(private val siteHost: () -> String) : Interceptor {
     private val handler = Handler(Looper.getMainLooper())
