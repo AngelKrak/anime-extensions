@@ -123,7 +123,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     private fun seasonList(document: Document, anime: SAnime): List<SAnime> = document.select(seasonListSelector)
         .mapNotNull { season ->
-            val number = season.selectFirst("span.se-t")?.text()?.toIntOrNull() ?: return@mapNotNull null
+            val number = season.seasonNumber() ?: return@mapNotNull null
             SAnime.create().apply {
                 url = "${anime.url}#$SEASON_FRAGMENT$number"
                 title = seasonTitle(anime.title, season, number)
@@ -138,6 +138,8 @@ abstract class AnimeOnlineNinja : DooPlay() {
                 fetch_type = FetchType.Episodes
             }
         }.sortedByDescending { it.season_number }
+
+    private fun Element.seasonNumber() = selectFirst("span.se-t")?.text()?.toIntOrNull()
 
     // The player shows the entry's title, so a season keeps its series' name in front of the season's.
     private fun seasonTitle(seriesTitle: String, season: Element, number: Int): String {
@@ -154,22 +156,21 @@ abstract class AnimeOnlineNinja : DooPlay() {
         if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
         val document = getRealAnimeDoc(client.get(getAnimeUrl(anime), CacheControl.FORCE_NETWORK).useAsJsoup())
         // A season entry is its series page with the season number in the url fragment.
-        val season = anime.url.substringAfter("#$SEASON_FRAGMENT", "").ifEmpty { null }
+        val season = anime.url.substringAfter("#$SEASON_FRAGMENT", "").toIntOrNull()
         return SAnimeUpdate(
             anime = if (fetchDetails) seasonDetails(document, anime, season) else anime,
             episodes = if (fetchEpisodes) seasonEpisodes(document, season) else episodes,
         )
     }
 
-    private fun seasonDetails(document: Document, anime: SAnime, season: String?): SAnime {
+    private fun seasonDetails(document: Document, anime: SAnime, season: Int?): SAnime {
         val details = animeDetailsParse(document).apply { url = anime.url }.withFetchType()
-        val seasonElement = document.select(seasonListSelector).firstOrNull { it.selectFirst("span.se-t")?.text() == season }
-        val number = season?.toIntOrNull()
-        if (seasonElement != null && number != null) details.title = seasonTitle(details.title, seasonElement, number)
+        val seasonElement = document.select(seasonListSelector).firstOrNull { it.seasonNumber() == season }
+        if (seasonElement != null && season != null) details.title = seasonTitle(details.title, seasonElement, season)
         return details
     }
 
-    private fun seasonEpisodes(document: Document, wanted: String?): List<SEpisode> {
+    private fun seasonEpisodes(document: Document, wanted: Int?): List<SEpisode> {
         val seasons = document.select(seasonListSelector)
         if (seasons.isEmpty()) {
             return listOf(
@@ -181,7 +182,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
             )
         }
         return seasons
-            .filter { wanted == null || it.selectFirst("span.se-t")?.text() == wanted }
+            .filter { wanted == null || it.seasonNumber() == wanted }
             .flatMap { season -> season.select(episodeListSelector()).map(::seasonEpisode) }
             .sortedByDescending { it.episode_number }
     }
@@ -292,10 +293,18 @@ abstract class AnimeOnlineNinja : DooPlay() {
 
     private suspend fun hostersFromEmbed(url: String, label: String): List<Hoster> {
         if (serverOf(url) == null) {
-            val document = client.newCall(GET(url, headers)).awaitSuccess().useAsJsoup()
-            document.selectFirst("script#msp-data")?.data()?.let { return multiServerHosters(it.parseAs()) }
+            multiServerData(url)?.let { return multiServerHosters(it) }
         }
         return listOf(hoster(label, url))
+    }
+
+    // An embed that can't be read here still gets its own hoster, which the WebView extractor may play.
+    private suspend fun multiServerData(url: String): MultiServerData? = try {
+        client.newCall(GET(url, headers)).awaitSuccess().useAsJsoup().selectFirst("script#msp-data")?.data()?.parseAs()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -412,6 +421,7 @@ abstract class AnimeOnlineNinja : DooPlay() {
         )
     }
 
+    override val prefQualityTitle by lazy { intl["pref_quality_title"] }
     override val prefQualityValues = arrayOf("480p", "720p", "1080p")
     override val prefQualityEntries = prefQualityValues
 
