@@ -33,7 +33,8 @@ REPO_ICON_DIR = REPO_DIR / "icon"
 REPO_APK_DIR.mkdir(parents=True, exist_ok=True)
 REPO_ICON_DIR.mkdir(parents=True, exist_ok=True)
 
-APK_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/apk"
+# Not on jsDelivr: it can answer 403 for a new APK, since it only serves GitHub repositories up to 50 MB.
+APK_BASE_URL = "https://raw.githubusercontent.com/angelkrak2013/anime-repo/repo/apk"
 ICON_BASE_URL = "https://cdn.jsdelivr.net/gh/angelkrak2013/anime-repo@repo/icon"
 
 # Modules whose build failed keep their published version instead of disappearing from the index.
@@ -135,6 +136,9 @@ all_extensions = [
     if (not full_rebuild or failed_to_build(module_of(ext.packageName)))
     and not any(ext.packageName.endswith(f".{module}") for module in to_delete)
 ]
+for ext in all_extensions:
+    # Entries that weren't rebuilt keep the URL they were published with.
+    ext.resources.apkUrl = f"{APK_BASE_URL}/{ext.resources.apkUrl.rsplit('/', 1)[-1]}"
 all_extensions.extend(new_extensions)
 all_extensions.sort(key=lambda ext: ext.packageName)
 
