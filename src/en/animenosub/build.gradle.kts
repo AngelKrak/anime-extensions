@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Animenosub"
-    versionCode = 29
+    versionCode = 30
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
     theme = "animestream"
