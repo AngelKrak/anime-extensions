@@ -20,4 +20,5 @@ yuzono {
 dependencies {
     implementation(project(":lib:bloggerextractor"))
     implementation(project(":lib:fireplayerextractor"))
+    implementation(project(":lib:playlistutils"))
 }

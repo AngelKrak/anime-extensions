@@ -6,7 +6,6 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
-import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -21,12 +20,14 @@ import keiyoushi.utils.useAsJsoup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -42,6 +43,8 @@ abstract class AnimeXHD : DooPlay() {
     override val prefQualityValues = arrayOf("best", "1080p", "720p", "480p", "360p")
     override val prefQualityEntries = arrayOf("Maior disponível", "1080p", "720p", "480p", "360p")
     override fun headersBuilder() = super.headersBuilder().set("Referer", "$baseUrl/")
+
+    override fun OkHttpClient.Builder.configureClient() = addInterceptor(WebViewPageInterceptor { baseUrl.toHttpUrl().host })
 
     override fun popularAnimeUrl(page: Int) = pageUrl("trending", page)
     override fun popularAnimeSelector() = "div.content article.item.tvshows > .poster, div.content article.item.movies > .poster"
@@ -109,13 +112,13 @@ abstract class AnimeXHD : DooPlay() {
             debug("filters unavailable type=${e.javaClass.simpleName}")
         }
     }
-    override suspend fun getPopularAnime(page: Int): AnimesPage {
-        loadTerms()
-        return super.getPopularAnime(page)
+    override suspend fun getPopularAnime(page: Int): AnimesPage = coroutineScope {
+        launch { loadTerms() }
+        super.getPopularAnime(page)
     }
-    override suspend fun getLatestUpdates(page: Int): AnimesPage {
-        loadTerms()
-        return super.getLatestUpdates(page)
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = coroutineScope {
+        launch { loadTerms() }
+        super.getLatestUpdates(page)
     }
     override fun getFilterList() = AnimeFilterList(
         AnimeFilter.Header("A busca por nome ignora a listagem selecionada."),
@@ -204,12 +207,11 @@ abstract class AnimeXHD : DooPlay() {
         val doc = client.get(getEpisodeUrl(episode), CacheControl.FORCE_NETWORK).useAsJsoup()
         val frames = doc.select(".source-box iframe[src]").map { it.absUrl("src") }.distinct()
         videoDebug("iframes=${frames.size}")
-        val videos = frames.flatMap { frame -> myEmbed.videosFromUrl(frame) }
-        if (videos.isEmpty()) error("MyEmbed não ofereceu vídeo reproduzível. O servidor desta obra pode estar indisponível.")
-        return videos.distinctBy { it.videoUrl }.sortVideos().toHosterList()
+        return frames.flatMap { myEmbed.hostersFromUrl(it) }
+            .ifEmpty { error("Nenhum servidor deste episódio funciona no aplicativo") }
     }
 
-    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = hoster.videoList.orEmpty().sortVideos()
+    override suspend fun fetchVideoList(hoster: Hoster): List<Video> = myEmbed.videosFromHoster(hoster).sortVideos()
 
     override fun List<Video>.sortVideos(): List<Video> {
         val preferred = preferences.getString(prefQualityKey, prefQualityDefault).orEmpty()
