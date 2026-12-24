@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "AnimeDBS"
-    versionCode = 12
+    versionCode = 13
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
