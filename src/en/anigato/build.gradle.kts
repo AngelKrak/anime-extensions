@@ -6,8 +6,7 @@ plugins {
 
 yuzono {
     name = "Anigato"
-    className = "Anigato"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -19,5 +18,4 @@ yuzono {
 
 dependencies {
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:m3u8server"))
 }

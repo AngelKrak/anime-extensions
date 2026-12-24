@@ -6,18 +6,21 @@ plugins {
 
 yuzono {
     name = "OneTouch TV"
-    className = "OneTouchTV"
-    versionCode = 8
-    contentWarning = ContentWarning.SAFE
+    versionCode = 9
+    contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://api3.devcorp.me"
+        baseUrl = "https://onetouchtv.xyz"
+    }
+
+    deeplink {
+        path("/detail/..*")
     }
 }
 
 dependencies {
+    implementation(project(":lib:cryptoaes"))
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:m3u8server"))
 }
