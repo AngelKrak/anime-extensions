@@ -132,6 +132,7 @@ abstract class DramaDunyam : AniSource() {
         fetchDetails: Boolean,
         fetchEpisodes: Boolean,
     ): SAnimeUpdate {
+        if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
         val series = seriesDetails(anime.url)
         return SAnimeUpdate(
             anime = if (fetchDetails) series.toSAnime(siteRoot) else anime,
