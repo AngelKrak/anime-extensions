@@ -71,15 +71,19 @@ abstract class NartoDrama :
         System.currentTimeMillis().toString(36) + (1..8).map { "0123456789abcdefghijklmnopqrstuvwxyz".random() }.joinToString("")
     }
 
-    // Kept for when the check changes: the page is then a short "Loading" stub instead of the real HTML.
+    // Both pages answer 200. The "Loading" one only shows up if the check changes.
     private fun requireBrowserCheck(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
         val isHtml = response.header("Content-Type")?.startsWith("text/html") == true
-        if (isHtml && response.peekBody(BROWSER_CHECK_PEEK).string().contains("<title>Loading")) {
-            response.close()
-            throw IOException(intl["browser_check_required"])
+        if (!isHtml) return response
+        val pageStart = response.peekBody(BROWSER_CHECK_PEEK).string()
+        val problem = when {
+            "<title>Loading" in pageStart -> "browser_check_required"
+            "<title>Turn off VPN" in pageStart -> "vpn_blocked"
+            else -> return response
         }
-        return response
+        response.close()
+        throw IOException(intl[problem])
     }
 
     // The server answers 502 to some pages when lang isn't the first parameter.
