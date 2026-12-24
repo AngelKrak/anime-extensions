@@ -1,5 +1,6 @@
 package aniyomi.lib.streamwishextractor
 
+import aniyomi.lib.playlisttoken.withPlaylistToken
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -122,8 +123,9 @@ class StreamWishExtractor(private val client: OkHttpClient, private val headers:
                         }.awaitAll()
                     }
                     // A dead CDN can answer with an error page, which extractFromHls returns as the bare url.
-                    return videosByCdn.firstOrNull { (masterUrl, videos) -> videos.any { it.videoUrl != masterUrl } }?.second
+                    val videos = videosByCdn.firstOrNull { (masterUrl, videos) -> videos.any { it.videoUrl != masterUrl } }?.second
                         ?: videosByCdn.firstOrNull { it.second.isNotEmpty() }?.second.orEmpty()
+                    return videos.withPlaylistToken(client)
                 }
             } catch (_: Exception) {
                 if (isAbsoluteId) return emptyList()

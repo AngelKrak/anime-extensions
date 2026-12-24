@@ -1,6 +1,7 @@
 package aniyomi.lib.vidhideextractor
 
 import aniyomi.lib.hlsdash.HlsDashServer
+import aniyomi.lib.playlisttoken.withPlaylistToken
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -66,9 +67,14 @@ class VidHideExtractor(
         sortAudio: (List<Track>) -> List<Track> = { it },
         keepUrl: (String) -> Boolean = { true },
         videoNameGen: (String) -> String = { quality -> "VidHide - $quality" },
-    ): List<Video> = extractVideos(url, videoNameGen)
-        .filter { keepUrl(it.videoUrl) }
-        .parallelMap { it.seekable(sortAudio) }
+    ): List<Video> {
+        val videos = extractVideos(url, videoNameGen).filter { keepUrl(it.videoUrl) }
+        // The interceptor has to see the original urls of its own streams
+        val (intercepted, plain) = videos.partition { video ->
+            video.videoUrl.toHttpUrlOrNull()?.let { streamInterceptor?.handles(it) } == true
+        }
+        return (intercepted + plain.withPlaylistToken(client)).parallelMap { it.seekable(sortAudio) }
+    }
 
     /**
      * The newer player serves fMP4 HLS with separate audio, which the app's FFmpeg can't resume after a

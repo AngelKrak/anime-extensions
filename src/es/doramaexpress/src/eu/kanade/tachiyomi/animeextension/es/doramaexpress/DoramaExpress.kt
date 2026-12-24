@@ -8,7 +8,6 @@ import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.uqloadextractor.UqloadExtractor
@@ -48,8 +47,6 @@ abstract class DoramaExpress :
     private val preferences by getPreferencesLazy()
 
     override fun OkHttpClient.Builder.configureClient() = addInterceptor(BrowserCheckInterceptor())
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     // ============================== Listings ==============================
 

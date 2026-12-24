@@ -4,7 +4,6 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
@@ -43,8 +42,6 @@ abstract class Gnula :
     override val supportsLatest = true
 
     private val preferences by getPreferencesLazy()
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     // ============================== Popular ===============================
 

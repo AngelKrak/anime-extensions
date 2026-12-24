@@ -25,7 +25,6 @@ dependencies {
     implementation(project(":lib:doodextractor"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:streamtapeextractor"))
-    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:universalextractor"))
     implementation(project(":lib:vidaraextractor"))

@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.animeextension.es.doramasprincess
 
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -35,8 +34,6 @@ abstract class DoramasPrincess :
     ConfigurableAnimeSource {
 
     override val supportsLatest = true
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val preferences by getPreferencesLazy()
 

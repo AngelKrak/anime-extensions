@@ -10,7 +10,6 @@ import aniyomi.lib.fastreamextractor.FastreamExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamlareextractor.StreamlareExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
@@ -51,8 +50,6 @@ abstract class Doramasflix :
     override val supportsLatest = true
 
     private val preferences by getPreferencesLazy()
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val apiHeaders: Headers
         get() = headers.newBuilder()

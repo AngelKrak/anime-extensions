@@ -35,7 +35,6 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib:playlisttoken"))
     implementation(project(":lib:vudeoextractor"))
     implementation(project(":lib:uqloadextractor"))
     implementation(project(":lib:streamwishextractor"))

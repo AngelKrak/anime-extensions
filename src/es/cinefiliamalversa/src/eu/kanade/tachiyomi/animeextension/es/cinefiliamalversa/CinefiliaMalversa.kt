@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.animeextension.es.cinefiliamalversa
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -35,8 +34,6 @@ abstract class CinefiliaMalversa :
     override fun OkHttpClient.Builder.configureClient() = rateLimit(2) { it.host == "ok.ru" }
 
     private val preferences by getPreferencesLazy()
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val feed by lazy { GroupFeed(client, { headers }, { baseUrl }) }
 

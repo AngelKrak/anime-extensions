@@ -12,7 +12,6 @@ import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.pixeldrainextractor.PixelDrainExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamsilkextractor.StreamSilkExtractor
 import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
@@ -53,8 +52,6 @@ abstract class Doramasyt :
     ConfigurableAnimeSource {
 
     override val supportsLatest = true
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val preferences by getPreferencesLazy()
 

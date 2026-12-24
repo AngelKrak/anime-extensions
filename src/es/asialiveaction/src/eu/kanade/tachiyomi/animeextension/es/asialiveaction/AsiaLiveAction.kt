@@ -4,7 +4,6 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.playlisttoken.PlaylistTokenStream
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.vidaraextractor.VidaraExtractor
 import aniyomi.lib.vidguardextractor.VidGuardExtractor
@@ -40,8 +39,6 @@ abstract class AsiaLiveAction :
     ConfigurableAnimeSource {
 
     override val supportsLatest = false
-
-    override val streamInterceptors = listOf(PlaylistTokenStream)
 
     private val preferences by getPreferencesLazy()
 
