@@ -243,7 +243,7 @@ abstract class TVAnime :
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.startsWith(language) }
-                .thenByDescending { it.hosterName.endsWith(server, ignoreCase = true) },
+                .thenByDescending { Server.valueOf(it.internalData).label == server },
         )
     }
 
