@@ -795,9 +795,10 @@ abstract class ReAnime :
         val preferredBase = SERVER_NAME_REGEX.find(preferredServer)?.groupValues?.get(1) ?: ""
 
         return this.sortedWith(
-            compareByDescending<Hoster> { getBaseServer(it.hosterName) == preferredBase }
-                .thenByDescending { getServerKey(it.hosterName) == preferredServer }
-                .thenByDescending { it.hosterName.matchesAudio(preferredAudio) },
+            // Audio first, so a failed sub server falls back to another sub server, not to its dub
+            compareByDescending<Hoster> { it.hosterName.matchesAudio(preferredAudio) }
+                .thenByDescending { getBaseServer(it.hosterName) == preferredBase }
+                .thenByDescending { getServerKey(it.hosterName) == preferredServer },
         )
     }
 
@@ -1004,6 +1005,8 @@ abstract class ReAnime :
                 }
             }
 
+            // Sub and dub share one stream with both audios, and the app plays the first track
+            val isDub = label.contains("[Dub]")
             val videos = playlistUtils.extractFromHls(
                 playlistUrl = playlistUrl,
                 referer = flixCloudUrl,
@@ -1013,6 +1016,7 @@ abstract class ReAnime :
                 subtitleList = subtitleTracks,
             ).map { video ->
                 video.copy(
+                    audioTracks = video.audioTracks.sortedBy { (it.lang == NATIVE_AUDIO) == isDub },
                     timestamps = skipTimeStamps.ifEmpty { video.timestamps },
                     internalData = embedDataDto.thumbnailsVtt?.let { THUMBNAILS_PREFIX + it } ?: video.internalData,
                 )
@@ -1202,6 +1206,9 @@ abstract class ReAnime :
 
     // Status domain: https://restatus.me/
     companion object {
+        /** Name the playlists give to the original audio. */
+        private const val NATIVE_AUDIO = "Native"
+
         private const val PREF_LANG_KEY = "preferred_lang"
         private val PREF_LANG_ENTRIES = listOf("All", "Sub", "Dub")
         private val PREF_LANG_VALUES = listOf("", "sub", "dub")
