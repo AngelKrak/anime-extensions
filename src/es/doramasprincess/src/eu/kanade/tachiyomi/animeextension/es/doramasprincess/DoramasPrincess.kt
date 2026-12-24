@@ -46,12 +46,17 @@ abstract class DoramasPrincess :
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 1.seconds) { it.host == baseUrl.toHttpUrl().host }
         .addInterceptor { chain ->
             val response = chain.proceed(chain.request())
-            val isSite = response.request.url.host == baseUrl.toHttpUrl().host
-            if (isSite && response.peekBody(BAN_PAGE_PEEK).string().contains("/pages/banned.php")) {
-                response.close()
-                throw IOException("DoramasPrincess bloqueó temporalmente tu IP. Espera un rato antes de reintentar.")
+            if (response.request.url.host != baseUrl.toHttpUrl().host) return@addInterceptor response
+
+            val start = response.peekBody(PAGE_PEEK).string()
+            val error = when {
+                "/pages/banned.php" in start -> "DoramasPrincess bloqueó temporalmente tu IP. Espera un rato antes de reintentar."
+                // The user passes the check in the app's WebView, which shares its cookies with the client
+                "<title>One moment, please" in start -> "Abre la fuente en WebView para pasar la verificación del sitio y vuelve a intentarlo"
+                else -> return@addInterceptor response
             }
-            response
+            response.close()
+            throw IOException(error)
         }
 
     // ============================== Listings ==============================
@@ -184,7 +189,7 @@ abstract class DoramasPrincess :
     }
 
     companion object {
-        private const val BAN_PAGE_PEEK = 512L
+        private const val PAGE_PEEK = 2048L
         private val TITLE_TYPES = setOf("serie", "movie")
 
         // The site's firewall bans the IP when a url looks like an SQL injection
