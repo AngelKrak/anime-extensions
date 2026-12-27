@@ -23,6 +23,7 @@ import keiyoushi.annotation.Source
 import keiyoushi.source.VideoFallback
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.getPreferencesLazy
+import keiyoushi.utils.parallelCatchingFlatMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -301,31 +302,28 @@ abstract class Anikyuu :
 
         if (menuDoc == null || menuUrl == null) return emptyList()
 
-        return parseMenuEpisodes(menuDoc, menuUrl, audio)
+        val ownEpisodes = parseMenuEpisodes(menuDoc, menuUrl, audio)
+        if (ownEpisodes.isNotEmpty()) return ownEpisodes
+
+        return seasonMenuUrls(menuDoc, menuUrl).parallelCatchingFlatMap { seasonUrl ->
+            val seasonDoc = client.newCall(GET(seasonUrl, headers)).awaitSuccess().asJsoup()
+            parseMenuEpisodes(seasonDoc, seasonUrl, audio)
+        }
     }
 
-    private suspend fun parseMenuEpisodes(
+    // Season pages also link to the previous and next season, so only an index page's links may be followed.
+    private fun seasonMenuUrls(doc: Document, menuUrl: String): List<String> = doc
+        .select(".episodes a[href*=temporada-], a.botao[href*=temporada-]")
+        .mapNotNull { menuUrl.toHttpUrl().resolve(it.attr("href"))?.toString() }
+        .distinct()
+
+    private fun parseMenuEpisodes(
         doc: Document,
         menuUrl: String,
         audio: String,
     ): List<SEpisode> {
         val episodes = mutableListOf<SEpisode>()
         val audioScanlator = if (audio.equals("dublado", ignoreCase = true)) "Dublado" else "Legendado"
-
-        val subSeasonLinks = doc.select(".episodes a[href*=temporada-], a.botao[href*=temporada-]")
-        if (subSeasonLinks.isNotEmpty()) {
-            for (subLink in subSeasonLinks) {
-                val subUrl = subLink.absUrl("href").ifBlank {
-                    menuUrl.toHttpUrl().resolve(subLink.attr("href"))?.toString()
-                } ?: continue
-                try {
-                    val subDoc = client.newCall(GET(subUrl, headers)).awaitSuccess().asJsoup()
-                    val subEpisodes = parseMenuEpisodes(subDoc, subUrl, audio)
-                    episodes.addAll(subEpisodes)
-                } catch (_: Exception) {}
-            }
-            if (episodes.isNotEmpty()) return episodes
-        }
 
         doc.select(".episode").forEach { epEl ->
             val linkEl = epEl.selectFirst("a[href*=\"episodio-\"], a[href$=\"html\"]") ?: return@forEach
