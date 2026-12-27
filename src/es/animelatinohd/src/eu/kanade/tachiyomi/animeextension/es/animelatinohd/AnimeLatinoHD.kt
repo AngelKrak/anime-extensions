@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -42,6 +43,8 @@ abstract class AnimeLatinoHD :
     override val supportsLatest = true
 
     override val hasRelatedAnime = true
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor(Ipv4RetryInterceptor(network.client))
 
     private val preferences by getPreferencesLazy()
 
