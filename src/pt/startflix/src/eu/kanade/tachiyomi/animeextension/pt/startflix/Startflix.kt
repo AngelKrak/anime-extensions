@@ -16,11 +16,13 @@ import eu.kanade.tachiyomi.multisrc.dooplay.DooPlay
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.lib.ipv4retry.Ipv4RetryInterceptor
 import keiyoushi.network.get
 import keiyoushi.source.model.SAnimeUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.useAsJsoup
 import okhttp3.CacheControl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -33,6 +35,8 @@ abstract class Startflix : DooPlay() {
     override val supportsLatest = true
 
     override fun headersBuilder() = super.headersBuilder().set("Referer", "$baseUrl/")
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor(Ipv4RetryInterceptor(network.client))
 
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }

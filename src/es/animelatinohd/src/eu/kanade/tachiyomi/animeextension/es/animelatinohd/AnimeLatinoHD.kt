@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import keiyoushi.annotation.Source
+import keiyoushi.lib.ipv4retry.Ipv4RetryInterceptor
 import keiyoushi.network.get
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.Related

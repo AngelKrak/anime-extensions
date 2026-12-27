@@ -17,6 +17,7 @@ yuzono {
 }
 
 dependencies {
+    implementation(project(":lib:ipv4retry"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:luluextractor"))
     implementation(project(":lib:voeextractor"))

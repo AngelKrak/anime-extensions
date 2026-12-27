@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.animelatinohd
+package keiyoushi.lib.ipv4retry
 
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -10,8 +10,10 @@ import java.net.InetAddress
  * Repeats over IPv4 the requests Cloudflare challenges. The clearance cookie only works from the
  * address that solved the challenge, and the WebView may solve it over IPv4 while OkHttp tries IPv6
  * first, so the app would keep failing right after the WebView passes.
+ *
+ * @param appClient the app's own client (`network.client`), whose cookies and timeouts are reused.
  */
-internal class Ipv4RetryInterceptor(private val appClient: OkHttpClient) : Interceptor {
+class Ipv4RetryInterceptor(private val appClient: OkHttpClient) : Interceptor {
     // Without the app's interceptors, which would open the WebView for this same challenge
     private val ipv4Client by lazy {
         appClient.newBuilder()

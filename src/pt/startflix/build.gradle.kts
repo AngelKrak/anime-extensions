@@ -23,6 +23,7 @@ yuzono {
 }
 
 dependencies {
+    implementation(project(":lib:ipv4retry"))
     implementation(project(":lib:playlistutils"))
     implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:vidsrcextractor"))
