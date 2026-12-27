@@ -104,7 +104,7 @@ abstract class OneTouchTV :
     // ============================== Details ===============================
 
     // On Android the site sends visitors without this parameter to its app
-    override fun getAnimeUrl(anime: SAnime): String = "$baseUrl/detail/${anime.url}?web=true"
+    override fun getAnimeUrl(anime: SAnime): String = "$baseUrl/detail/${anime.titleId}?web=true"
 
     override suspend fun fetchAnimeUpdate(
         anime: SAnime,
@@ -114,11 +114,19 @@ abstract class OneTouchTV :
     ): SAnimeUpdate {
         if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
 
-        val detail = getDetail(anime.url)
+        val detail = getDetail(anime.titleId)
         return SAnimeUpdate(
             anime = if (fetchDetails) detail.toSAnime() else anime,
             episodes = if (fetchEpisodes) detail.toSEpisodes() else episodes,
         )
+    }
+
+    // Older versions saved "/vod/<id>" for a title and "/vod/<id>#playId=<playId>&ep=<number>" for an episode
+    private val SAnime.titleId get() = url.removePrefix(OLD_URL_PREFIX).substringBefore("#")
+
+    private fun SEpisode.titleAndPlayId(): Pair<String, String> {
+        if (!url.startsWith(OLD_URL_PREFIX)) return url.substringBefore("/") to url.substringAfter("/")
+        return url.removePrefix(OLD_URL_PREFIX).substringBefore("#") to url.substringAfter("#playId=").substringBefore("&")
     }
 
     private suspend fun getDetail(id: String): DetailDto = getResult(apiUrl("$id/detail"))
@@ -127,14 +135,14 @@ abstract class OneTouchTV :
 
     // The site's page wants the episode number, which its play id writes with a dash: 16.2 -> 16-2
     override fun getEpisodeUrl(episode: SEpisode): String {
-        val (id, playId) = episode.url.split("/")
+        val (id, playId) = episode.titleAndPlayId()
         return "$baseUrl/detail/$id/${playId.replace('-', '.')}?web=true"
     }
 
     // ============================ Hosters & Videos ========================
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
-        val (id, playId) = episode.url.split("/")
+        val (id, playId) = episode.titleAndPlayId()
         // Stream urls are signed and expire
         val stream = getResultOrNull<StreamDto>(apiUrl("$id/episode/$playId"), CacheControl.FORCE_NETWORK)
             // Not an exception: Anikku's player would then replay the previous episode as this one
@@ -233,6 +241,7 @@ abstract class OneTouchTV :
     }
 
     companion object {
+        private const val OLD_URL_PREFIX = "/vod/"
         private const val API_HOST = "api3.devcorp.me"
         private const val AES_KEY = "im72charPasswordofdInitVectorStm"
         private const val PAGE_SIZE = 30
