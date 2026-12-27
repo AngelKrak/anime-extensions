@@ -2,7 +2,7 @@ package eu.kanade.tachiyomi.animeextension.es.asialiveaction
 
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.byseplayer.BysePlayer
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.vidaraextractor.VidaraExtractor
@@ -191,8 +191,7 @@ abstract class AsiaLiveAction :
             .sortedWith(
                 compareByDescending<HosterInfo> { it.language.equals(preferredLanguage, true) }
                     .thenByDescending { it.server.label.equals(preferredServer, true) }
-                    // Preloads and downloads take the first server that works, and Filemoon opens a window
-                    .thenBy { it.server == Server.FILEMOON },
+                    .thenByDescending { it.server == Server.FILEMOON },
             )
             .mapIndexed { index, info ->
                 Hoster(
@@ -211,7 +210,7 @@ abstract class AsiaLiveAction :
 
     private class HosterInfo(val url: String, val language: String, val server: Server)
 
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.asialiveaction") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val mailRuExtractor by lazy { MailRuExtractor(client, headers) }
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val vidGuardExtractor by lazy { VidGuardExtractor(client) }
@@ -225,7 +224,7 @@ abstract class AsiaLiveAction :
         when (Server.entries.firstOrNull { it.name == hoster.internalData }) {
             Server.VK -> vkExtractor.videosFromUrl(url)
             Server.OKRU -> okruExtractor.videosFromUrl(url)
-            Server.FILEMOON -> bysePlayer.videosFromUrl(url, "$baseUrl/")
+            Server.FILEMOON -> filemoonExtractor.videosFromUrl(url, "", referer = "$baseUrl/")
             Server.VIDMOLY -> vidMolyExtractor.videosFromUrl(url)
             Server.VIDARA -> vidaraExtractor.videosFromUrl(url)
             Server.STREAMWISH -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "StreamWish - $it" })
@@ -235,8 +234,6 @@ abstract class AsiaLiveAction :
             null -> emptyList()
         }
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!

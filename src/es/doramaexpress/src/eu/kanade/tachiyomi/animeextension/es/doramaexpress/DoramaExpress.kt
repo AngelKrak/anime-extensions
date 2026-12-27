@@ -3,8 +3,8 @@ package eu.kanade.tachiyomi.animeextension.es.doramaexpress
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.abyssextractor.AbyssExtractor
-import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
@@ -158,7 +158,7 @@ abstract class DoramaExpress :
     private val okruExtractor by lazy { OkruExtractor(client, headers) }
     private val vkExtractor by lazy { VkExtractor(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.doramaexpress") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
     private val doodExtractor by lazy { DoodExtractor(client) }
@@ -178,7 +178,7 @@ abstract class DoramaExpress :
             Server.OKRU -> okruExtractor.videosFromUrl(url, "$name ")
             Server.VK -> vkExtractor.videosFromUrl(url, "$name ")
             Server.VOE -> voeExtractor.videosFromUrl(url, "$name ")
-            Server.BYSE -> bysePlayer.videosFromUrl(url, referer, "$name ")
+            Server.BYSE -> filemoonExtractor.videosFromUrl(url, "$name ", referer = referer)
             Server.STREAMWISH -> streamWishExtractor.videosFromUrl(url) { "$name - $it" }
             // dhtpre.com answers 404; its files are still served by this mirror
             // The copy whose playlist comes from the mirror itself keeps its segments on TikTok, which deletes them
@@ -195,8 +195,6 @@ abstract class DoramaExpress :
             Server.STREAMTAPE -> streamTapeExtractor.videosFromUrl(url, name)
         }
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val language = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!

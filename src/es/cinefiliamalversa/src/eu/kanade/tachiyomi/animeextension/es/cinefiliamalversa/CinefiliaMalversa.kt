@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.cinefiliamalversa
 
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.byseplayer.BysePlayer
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -137,16 +137,14 @@ abstract class CinefiliaMalversa :
 
     private val okruExtractor by lazy { OkruExtractor(client, headers) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.cinefiliamalversa") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> = when (Server.entries.firstOrNull { it.name == hoster.internalData }) {
         Server.OKRU -> okruExtractor.videosFromUrl(hoster.hosterUrl)
         Server.VIDHIDE -> vidHideExtractor.videosFromUrl(hoster.hosterUrl) { "VidHide:$it" }
-        Server.BYSE -> bysePlayer.videosFromUrl(hoster.hosterUrl, "https://ok.ru/")
+        Server.BYSE -> filemoonExtractor.videosFromUrl(hoster.hosterUrl, "", referer = "https://ok.ru/")
         null -> emptyList()
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!

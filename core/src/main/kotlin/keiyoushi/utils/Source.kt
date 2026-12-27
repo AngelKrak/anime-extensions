@@ -11,7 +11,9 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
+import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import keiyoushi.source.VideoFallback
 import kotlinx.serialization.json.Json
 import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
@@ -40,6 +42,8 @@ abstract class Source :
 
     // A concrete default, so code generated for a `source { }` mirror or custom URL can call super
     override fun setupPreferenceScreen(screen: PreferenceScreen) {}
+
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
 
     override fun popularAnimeRequest(page: Int) = throw UnsupportedOperationException()
     override fun popularAnimeParse(response: Response) = throw UnsupportedOperationException()

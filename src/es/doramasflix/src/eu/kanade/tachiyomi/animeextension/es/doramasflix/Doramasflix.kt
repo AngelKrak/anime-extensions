@@ -4,9 +4,9 @@ import android.util.Base64
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
-import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.fastreamextractor.FastreamExtractor
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.mixdropextractor.MixDropExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
@@ -347,7 +347,7 @@ abstract class Doramasflix :
         }.getOrNull()?.takeIf { it.toHttpUrlOrNull() != null }
     }
 
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.doramasflix") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
         val url = hoster.hosterUrl
@@ -356,7 +356,7 @@ abstract class Doramasflix :
         return when (serverName(url)) {
             SERVER_VOE -> VoeExtractor(client, headers).videosFromUrl(url, "$lang $SERVER_VOE: ")
             SERVER_OKRU -> OkruExtractor(client).videosFromUrl(url, prefix = "$lang $SERVER_OKRU: ")
-            SERVER_FILEMOON -> bysePlayer.videosFromUrl(url.toEmbedUrl(), "$baseUrl/", "$lang ")
+            SERVER_FILEMOON -> filemoonExtractor.videosFromUrl(url.toEmbedUrl(), "$lang ", referer = "$baseUrl/")
             SERVER_UQLOAD -> UqloadExtractor(client).videosFromUrl(url, prefix = "$lang ")
             SERVER_DOOD -> DoodExtractor(client).videosFromUrl(url, quality = lang)
             SERVER_STREAMTAPE -> StreamTapeExtractor(client).videosFromUrl(url, quality = "$lang $SERVER_STREAMTAPE")
@@ -373,8 +373,6 @@ abstract class Doramasflix :
             else -> throw Exception("Servidor no soportado: $host")
         }
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     // A Byse download page (/d/<id>) has the same id as its embed (/e/<id>)
     private fun String.toEmbedUrl(): String {
@@ -413,8 +411,7 @@ abstract class Doramasflix :
         return sortedWith(
             compareByDescending<Hoster> { it.internalData == lang }
                 .thenByDescending { it.hosterName.endsWith(server) }
-                // Preloads and downloads take the first server that works, and Filemoon opens a window
-                .thenBy { it.hosterName.endsWith(SERVER_FILEMOON) },
+                .thenByDescending { it.hosterName.endsWith(SERVER_FILEMOON) },
         )
     }
 

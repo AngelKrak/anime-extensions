@@ -4,9 +4,9 @@ import android.app.Application
 import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.playlistutils.PlaylistUtils
 import aniyomi.lib.voeextractor.VoeExtractor
-import eu.kanade.tachiyomi.animeextension.pt.anikatsu.extractors.ByseExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.source.VideoFallback
 import keiyoushi.utils.bodyString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -44,6 +45,8 @@ abstract class Anikatsu :
 
     override val supportsLatest = true
 
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
+
     override fun headersBuilder() = super.headersBuilder().add("Referer", baseUrl)
 
     private val preferences: SharedPreferences by lazy {
@@ -52,7 +55,7 @@ abstract class Anikatsu :
 
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
-    private val byseExtractor by lazy { ByseExtractor(client, headers, baseUrl) }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
 
     private var nonce: String? = null
     private val animeMap = mutableMapOf<String, AnimeMeta>()
@@ -379,7 +382,7 @@ abstract class Anikatsu :
                 voeExtractor.videosFromUrl(fullUrl, "$namePrefix - VOE")
             }
             "byse" in fullUrl || "bysezejataos.com" in fullUrl -> {
-                byseExtractor.videosFromUrl(fullUrl)
+                filemoonExtractor.videosFromUrl(fullUrl)
             }
             else -> emptyList()
         }

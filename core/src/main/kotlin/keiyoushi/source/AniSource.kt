@@ -164,7 +164,7 @@ abstract class AniSource : AniSourceBase() {
 
     final override suspend fun getVideoList(hoster: Hoster): List<Video> = fetchVideoList(hoster).map(::proxied)
 
-    final override suspend fun resolveVideo(video: Video): Video? = fetchResolvedVideo(video)?.let(::proxied)
+    final override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video, ::fetchResolvedVideo)?.let(::proxied)
 
     /** Seek previews, Animiru only. */
     protected open suspend fun fetchVideoThumbnails(video: Video): VideoThumbnails? = null

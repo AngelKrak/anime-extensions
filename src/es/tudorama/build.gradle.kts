@@ -23,7 +23,7 @@ yuzono {
 
 dependencies {
     implementation(project(":lib:abyssextractor"))
-    implementation(project(":lib:byseplayer"))
+    implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:pixeldrainextractor"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:universalextractor"))

@@ -38,7 +38,7 @@ dependencies {
     implementation(project(":lib:vudeoextractor"))
     implementation(project(":lib:uqloadextractor"))
     implementation(project(":lib:streamwishextractor"))
-    implementation(project(":lib:byseplayer"))
+    implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:streamlareextractor"))
     implementation(project(":lib:youruploadextractor"))
     implementation(project(":lib:streamtapeextractor"))

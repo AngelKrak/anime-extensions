@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
+import keiyoushi.source.VideoFallback
 import keiyoushi.utils.firstInstanceOrNull
 import okhttp3.Request
 import okhttp3.Response
@@ -21,6 +22,8 @@ import java.net.URLEncoder
 @Source
 abstract class Streamberry : AnimeHttpSource() {
     override val supportsLatest = true
+
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
 
     private val extractor by lazy { StreamberryExtractor(client) }
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }

@@ -3,8 +3,8 @@ package eu.kanade.tachiyomi.animeextension.es.animeav1
 import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.pixeldrainextractor.PixelDrainExtractor
@@ -315,20 +315,13 @@ abstract class AnimeAv1 :
         return serverVideoResolver(hoster.hosterUrl, data.language, data.server).sortVideos()
     }
 
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) {
-        bysePlayer.resolve(video)
-    } else {
-        video
-    }
-
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val server = preferredServer { name -> any { it.hosterName.contains(name, true) } }
         val language = preferences.getString(PREF_LANG_KEY, PREF_LANG_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.contains(language, true) }
                 .thenByDescending { it.hosterName.contains(server, true) }
-                // Preloads and downloads take the first server that works, and Byse opens a window
-                .thenBy { it.hosterName.contains("Byse", true) },
+                .thenByDescending { it.hosterName.contains("Byse", true) },
         )
     }
 
@@ -348,7 +341,7 @@ abstract class AnimeAv1 :
     private val megaExtractor by lazy { MegaExtractor(client, headers) }
     private val unsExtractor by lazy { UnsExtractor(client, headers) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.animeav1") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
 
     private suspend fun serverVideoResolver(url: String, prefix: String, serverName: String): List<Video> {
         val host = url.toHttpUrlOrNull()?.host.orEmpty().lowercase(Locale.ROOT)
@@ -358,7 +351,7 @@ abstract class AnimeAv1 :
             "transferit" -> megaExtractor.videosFromTransferUrl(url, "$prefix ").map { it.withMegaDecoding() }
             "uns" -> unsExtractor.videosFromUrl(url, "$prefix ")
             "voe" -> voeExtractor.videosFromUrl(url, "$prefix ")
-            "byse" -> bysePlayer.videosFromUrl(url, "$baseUrl/", "$prefix ")
+            "byse" -> filemoonExtractor.videosFromUrl(url, "$prefix ", referer = "$baseUrl/")
             "pixeldrain" -> pixelDrainExtractor.videosFromUrl(url, "$prefix ")
             "mp4upload" -> mp4uploadExtractor.videosFromUrl(url, headers, prefix = "$prefix ")
             "streamwish" -> streamWishExtractor.videosFromUrl(url, videoNameGen = { "$prefix StreamWish:$it" })

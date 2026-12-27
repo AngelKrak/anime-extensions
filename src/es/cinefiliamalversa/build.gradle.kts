@@ -22,7 +22,7 @@ yuzono {
 }
 
 dependencies {
-    implementation(project(":lib:byseplayer"))
+    implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:okruextractor"))
     implementation(project(":lib:vidhideextractor"))
 }

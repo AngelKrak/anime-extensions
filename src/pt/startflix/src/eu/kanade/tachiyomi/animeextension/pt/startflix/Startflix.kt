@@ -4,7 +4,6 @@ import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.playlistutils.PlaylistUtils
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
-import eu.kanade.tachiyomi.animeextension.pt.startflix.extractors.ByseExtractor
 import eu.kanade.tachiyomi.animeextension.pt.startflix.extractors.WebPlayerExtractor
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -39,7 +38,6 @@ abstract class Startflix : DooPlay() {
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val doodExtractor by lazy { DoodExtractor(client) }
-    private val byseExtractor by lazy { ByseExtractor(client, headers) }
     private val webPlayerExtractor by lazy { WebPlayerExtractor(client, headers) }
 
     private val panelHeaders get() = headers.newBuilder().set("Referer", "$baseUrl/").build()
@@ -341,7 +339,7 @@ abstract class Startflix : DooPlay() {
             sourceUrl.contains("byse", ignoreCase = true) ||
                 sourceUrl.contains("embedplay", ignoreCase = true) ||
                 sourceUrl.contains(".top/e/", ignoreCase = true) -> {
-                val byseVideos = byseExtractor.videosFromUrl(sourceUrl, label)
+                val byseVideos = filemoonExtractor.videosFromUrl(sourceUrl, prefix = "$label - ")
                 if (byseVideos.isNotEmpty()) {
                     byseVideos
                 } else {

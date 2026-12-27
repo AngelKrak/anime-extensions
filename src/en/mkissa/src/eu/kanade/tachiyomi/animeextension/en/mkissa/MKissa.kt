@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import keiyoushi.annotation.Source
 import keiyoushi.network.post
+import keiyoushi.source.VideoFallback
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.graphQLBody
@@ -50,6 +51,8 @@ abstract class MKissa :
     private val apiUrl by lazy { preferences.apiUrl }
 
     override val supportsLatest = true
+
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
 
     private val preferences by getPreferencesLazy {
         if (getString(PREF_SITE_DOMAIN_KEY, null) == LEGACY_SITE_DOMAIN) {

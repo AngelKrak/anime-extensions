@@ -64,3 +64,6 @@
 
 # androidx.preference is compile-only without its dependencies; the app provides them
 -dontwarn androidx.**
+
+# Created by name in keiyoushi.source.VideoFallback, which swallows the error if it isn't found
+-keep class aniyomi.lib.byseplayer.ByseFallback { <init>(); }

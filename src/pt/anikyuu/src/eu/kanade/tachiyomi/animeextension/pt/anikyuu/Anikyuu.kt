@@ -5,7 +5,6 @@ import androidx.preference.PreferenceScreen
 import aniyomi.lib.bloggerextractor.BloggerExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.googledriveplayerextractor.GoogleDrivePlayerExtractor
-import eu.kanade.tachiyomi.animeextension.pt.anikyuu.extractors.ByseExtractor
 import eu.kanade.tachiyomi.animeextension.pt.anikyuu.extractors.EmTurbovidExtractor
 import eu.kanade.tachiyomi.animeextension.pt.anikyuu.extractors.StrmupExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -21,6 +20,7 @@ import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
+import keiyoushi.source.VideoFallback
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.getPreferencesLazy
 import kotlinx.coroutines.async
@@ -39,6 +39,8 @@ abstract class Anikyuu :
     ConfigurableAnimeSource {
     override val supportsLatest = true
 
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
+
     private val preferences by getPreferencesLazy()
 
     override fun headersBuilder() = super.headersBuilder()
@@ -48,7 +50,6 @@ abstract class Anikyuu :
     // ============================ Extractors ============================
     private val bloggerExtractor by lazy { BloggerExtractor(client) }
     private val gdriveExtractor by lazy { GoogleDrivePlayerExtractor(client, headers) }
-    private val byseExtractor by lazy { ByseExtractor(client, headers, baseUrl) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val strmupExtractor by lazy { StrmupExtractor(client, headers) }
     private val emTurbovidExtractor by lazy { EmTurbovidExtractor(client, headers) }
@@ -471,7 +472,7 @@ abstract class Anikyuu :
                     videos.addAll(filemoonExtractor.videosFromUrl(url))
                 }
                 url.contains("byselapuix.com") -> {
-                    videos.addAll(byseExtractor.videosFromUrl(url))
+                    videos.addAll(filemoonExtractor.videosFromUrl(url))
                 }
                 url.contains("strmup.to") -> {
                     videos.addAll(strmupExtractor.videosFromUrl(url))

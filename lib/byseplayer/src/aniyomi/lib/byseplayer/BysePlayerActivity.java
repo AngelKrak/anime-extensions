@@ -31,6 +31,7 @@ import java.util.Map;
  */
 public class BysePlayerActivity extends Activity {
 
+  static final String ACTION_PLAY = "aniyomi.lib.byseplayer.PLAY";
   static final String EXTRA_URL = "url";
   static final String EXTRA_REFERER = "referer";
   static final String EXTRA_REPLY_TO = "reply_to";

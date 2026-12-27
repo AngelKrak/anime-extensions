@@ -3,8 +3,8 @@ package eu.kanade.tachiyomi.animeextension.es.doramasyt
 import android.util.Base64
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.byseplayer.BysePlayer
 import aniyomi.lib.doodextractor.DoodExtractor
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.mediafireextractor.MediaFireExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
@@ -296,7 +296,7 @@ abstract class Doramasyt :
 
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val streamwishExtractor by lazy { StreamWishExtractor(client, headers) }
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.doramasyt") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val mixdropExtractor by lazy { MixDropExtractor(client) }
     private val doodExtractor by lazy { DoodExtractor(client) }
     private val streamTapeExtractor by lazy { StreamTapeExtractor(client) }
@@ -327,7 +327,7 @@ abstract class Doramasyt :
             embedUrl.contains("voe") -> voeExtractor.videosFromUrl(url)
             embedUrl.contains("uqload") -> uqloadExtractor.videosFromUrl(url)
             embedUrl.contains("ok.ru") || embedUrl.contains("okru") -> okruExtractor.videosFromUrl(url)
-            embedUrl.contains("filemoon") || embedUrl.contains("moonplayer") || embedUrl.contains("byse") -> bysePlayer.videosFromUrl(url, "$baseUrl/", "Filemoon: ")
+            embedUrl.contains("filemoon") || embedUrl.contains("moonplayer") || embedUrl.contains("byse") -> filemoonExtractor.videosFromUrl(url, "Filemoon: ", referer = "$baseUrl/")
             embedUrl.contains("wishembed") || embedUrl.contains("streamwish") || embedUrl.contains("strwish") || embedUrl.contains("wish") || embedUrl.contains("wishfast") -> streamwishExtractor.videosFromUrl(url, videoNameGen = { "StreamWish:$it" })
             embedUrl.contains("streamtape") || embedUrl.contains("stp") || embedUrl.contains("stape") -> streamTapeExtractor.videosFromUrl(url)
             embedUrl.contains("doodstream") || embedUrl.contains("dood.") || embedUrl.contains("ds2play") || embedUrl.contains("dsvplay") || embedUrl.contains("vide0") || embedUrl.contains("doods.") -> doodExtractor.videosFromUrl(url.replace("dsvplay.com", "doodstream.com"))
@@ -336,8 +336,6 @@ abstract class Doramasyt :
             else -> universalExtractor.videosFromUrl(url, headers)
         }
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
@@ -371,8 +369,7 @@ abstract class Doramasyt :
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.contains(server, true) }
-                // Preloads and downloads take the first server that works, and Filemoon opens a window
-                .thenBy { it.hosterName.contains("Filemoon", true) },
+                .thenByDescending { it.hosterName.contains("Filemoon", true) },
         )
     }
 

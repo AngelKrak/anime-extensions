@@ -27,7 +27,7 @@ dependencies {
     implementation(project(":lib:streamtapeextractor"))
     implementation(project(":lib:okruextractor"))
     implementation(project(":lib:voeextractor"))
-    implementation(project(":lib:byseplayer"))
+    implementation(project(":lib:filemoonextractor"))
     implementation(project(":lib:streamwishextractor"))
     implementation(project(":lib:doodextractor"))
     implementation(project(":lib:mixdropextractor"))

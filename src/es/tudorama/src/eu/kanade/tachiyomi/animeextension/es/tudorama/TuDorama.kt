@@ -3,7 +3,7 @@ package eu.kanade.tachiyomi.animeextension.es.tudorama
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.abyssextractor.AbyssExtractor
-import aniyomi.lib.byseplayer.BysePlayer
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.pixeldrainextractor.PixelDrainExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
@@ -185,7 +185,7 @@ abstract class TuDorama :
     // =============================== Videos ===============================
 
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.tudorama") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
     private val pixelDrainExtractor by lazy { PixelDrainExtractor() }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
@@ -199,7 +199,7 @@ abstract class TuDorama :
 
         return when (Server.fromUrl(url)) {
             Server.STREAMHG -> streamWishExtractor.videosFromUrl(url) { "$label - $it" }
-            Server.FILEMOON -> bysePlayer.videosFromUrl(url, "$baseUrl/", "$label - ")
+            Server.FILEMOON -> filemoonExtractor.videosFromUrl(url, "$label - ", referer = "$baseUrl/")
             Server.EARNVIDS -> vidHideExtractor.videosFromUrl(url) { "$label - $it" }
             Server.PIXELDRAIN -> pixelDrainExtractor.videosFromUrl(url, "$label ")
             Server.VOE -> voeExtractor.videosFromUrl(url, "$label ")
@@ -208,16 +208,13 @@ abstract class TuDorama :
         }
     }
 
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
-
     override fun List<Hoster>.sortHosters(): List<Hoster> {
         val language = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
         val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.startsWith(language) }
                 .thenByDescending { it.hosterName.endsWith(server) }
-                // Preloads and downloads take the first server that works, and Filemoon opens a window
-                .thenBy { it.hosterName.endsWith(Server.FILEMOON.label) },
+                .thenByDescending { it.hosterName.endsWith(Server.FILEMOON.label) },
         )
     }
 

@@ -12,12 +12,15 @@ import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.asJsoup
+import keiyoushi.source.VideoFallback
 import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Element
 
 abstract class ParsedAnimeHttpLegacySource : ParsedAnimeHttpSource() {
     override suspend fun getHosterList(episode: SEpisode): List<Hoster> = getVideoList(episode).toHosterList()
+
+    override suspend fun resolveVideo(video: Video): Video? = VideoFallback.resolve(video) { super.resolveVideo(it) }
 
     override fun hosterListParse(response: Response): List<Hoster> = throw UnsupportedOperationException()
 

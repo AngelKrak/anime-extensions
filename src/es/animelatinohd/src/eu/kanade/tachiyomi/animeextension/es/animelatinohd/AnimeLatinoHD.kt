@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.animelatinohd
 
 import androidx.preference.PreferenceScreen
-import aniyomi.lib.byseplayer.BysePlayer
+import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -173,8 +173,7 @@ abstract class AnimeLatinoHD :
         return sortedWith(
             compareByDescending<Hoster> { it.hosterName.startsWith(language) }
                 .thenByDescending { it.hosterName.endsWith(" $server") }
-                // Preloads and downloads take the first server that works, and Filemoon opens a window
-                .thenBy { it.hosterName.endsWith(" Filemoon") },
+                .thenByDescending { it.hosterName.endsWith(" Filemoon") },
         )
     }
 
@@ -186,15 +185,13 @@ abstract class AnimeLatinoHD :
         val server = hostServer(host) ?: hoster.hosterName.substringAfter("] ")
         return withContext(Dispatchers.IO) {
             when (server) {
-                "Filemoon" -> bysePlayer.videosFromUrl(embedUrl, hoster.hosterUrl)
+                "Filemoon" -> filemoonExtractor.videosFromUrl(embedUrl, "", referer = hoster.hosterUrl)
                 "Lulu" -> luluExtractor.videosFromUrl(embedUrl, "")
                 "VOE" -> voeExtractor.videosFromUrl(embedUrl)
                 else -> emptyList()
             }
         }
     }
-
-    override suspend fun fetchResolvedVideo(video: Video): Video? = if (bysePlayer.handles(video)) bysePlayer.resolve(video) else video
 
     override fun List<Video>.sortVideos(): List<Video> {
         val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
@@ -206,7 +203,7 @@ abstract class AnimeLatinoHD :
 
     private val bridgeHeaders get() = headers.newBuilder().set("Referer", "$baseUrl/").build()
 
-    private val bysePlayer by lazy { BysePlayer("eu.kanade.tachiyomi.animeextension.es.animelatinohd") }
+    private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val luluExtractor by lazy { LuluExtractor(client, headers) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
 

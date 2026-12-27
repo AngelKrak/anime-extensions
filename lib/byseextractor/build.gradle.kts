@@ -3,5 +3,6 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":lib:byseplayer"))
     implementation(project(":lib:playlistutils"))
 }

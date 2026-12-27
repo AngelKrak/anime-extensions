@@ -9,3 +9,7 @@ android {
         }
     }
 }
+
+dependencies {
+    implementation(project(":lib:byseaccess"))
+}
