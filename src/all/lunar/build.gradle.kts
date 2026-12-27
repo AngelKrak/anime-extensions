@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "Lunar"
     className = "Lunar"
-    versionCode = 34
+    versionCode = 35
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
