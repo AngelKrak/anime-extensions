@@ -7,7 +7,7 @@ plugins {
 yuzono {
     name = "ANIMOTVSLASH"
     theme = "animestream"
-    versionCode = 10
+    versionCode = 11
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 

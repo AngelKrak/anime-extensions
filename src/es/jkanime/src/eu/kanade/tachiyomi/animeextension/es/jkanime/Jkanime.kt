@@ -32,7 +32,6 @@ import keiyoushi.network.post
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.HomeSection
 import keiyoushi.source.model.SAnimeUpdate
-import keiyoushi.source.stream.StreamInterceptor
 import keiyoushi.utils.addListPreference
 import keiyoushi.utils.bodyString
 import keiyoushi.utils.delegate
@@ -62,8 +61,6 @@ abstract class Jkanime :
     ConfigurableAnimeSource {
 
     override val supportsLatest = true
-
-    override val streamInterceptors: List<StreamInterceptor> = listOf(TenguStream)
 
     private val preferences by getPreferencesLazy {
         clearOldPrefs()
